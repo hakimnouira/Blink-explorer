@@ -177,6 +177,21 @@ export interface DefaultFileManagerStatus {
   registeredCommand: string | null;
 }
 
+export interface SevenZipStatus {
+  installed: boolean;
+  guiExe: string | null;
+  fmExe: string | null;
+}
+
+export type SevenZipAction =
+  | "open_archive"
+  | "extract_here"
+  | "extract_to_folder"
+  | "extract_dialog"
+  | "add_to_zip"
+  | "add_to_7z"
+  | "add_dialog";
+
 export interface TabState {
   id: string;
   path: string;

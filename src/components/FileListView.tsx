@@ -47,7 +47,7 @@ export function FileListView({
   const rowVirtualizer = useVirtualizer({
     count: entries.length,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => 34,
+    estimateSize: () => (skin === "win11" ? 29 : 34),
     overscan: 15,
   });
 
@@ -79,21 +79,27 @@ export function FileListView({
         <button
           type="button"
           onClick={() => onSortChange("name")}
-          className="text-left hover:text-neutral-900 dark:hover:text-neutral-100"
+          className={`text-left hover:text-neutral-900 dark:hover:text-neutral-100 ${
+            isWin11 ? "border-r border-[var(--win11-border)] pr-2" : ""
+          }`}
         >
           Name {renderSortIcon("name")}
         </button>
         <button
           type="button"
           onClick={() => onSortChange("modified")}
-          className="text-left hover:text-neutral-900 dark:hover:text-neutral-100"
+          className={`text-left hover:text-neutral-900 dark:hover:text-neutral-100 ${
+            isWin11 ? "border-r border-[var(--win11-border)] px-2" : ""
+          }`}
         >
           Date modified {renderSortIcon("modified")}
         </button>
         <button
           type="button"
           onClick={() => onSortChange("type")}
-          className="text-left hover:text-neutral-900 dark:hover:text-neutral-100"
+          className={`text-left hover:text-neutral-900 dark:hover:text-neutral-100 ${
+            isWin11 ? "border-r border-[var(--win11-border)] px-2" : ""
+          }`}
         >
           Type {renderSortIcon("type")}
         </button>

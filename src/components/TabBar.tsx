@@ -44,10 +44,10 @@ export function TabBar({
                   }
                 }}
                 title={tab.path}
-                className={`group flex h-8 max-w-[230px] min-w-[130px] cursor-pointer items-center gap-2 rounded-t-lg px-3 text-xs font-medium transition-colors ${
+                className={`group flex h-8 max-w-[230px] min-w-[130px] cursor-pointer items-center gap-2 rounded-t-[8px] px-3 text-xs font-medium transition-colors ${
                   isWin11
                     ? isActive
-                      ? "bg-[var(--win11-tab-active-bg)] text-neutral-900 shadow-xs dark:text-neutral-100"
+                      ? "bg-[var(--win11-navbar-bg)] text-neutral-900 dark:text-neutral-100"
                       : "text-neutral-700 hover:bg-[var(--win11-tab-hover-bg)] dark:text-neutral-300"
                     : isActive
                       ? "border border-b-0 border-neutral-200/90 bg-white text-neutral-900 shadow-xs dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-100"

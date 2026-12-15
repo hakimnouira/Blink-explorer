@@ -10,6 +10,8 @@ import type {
   ItemProperties,
   QuickAccessItem,
   SearchEvent,
+  SevenZipAction,
+  SevenZipStatus,
   SortDirection,
   SortField,
   TextPreview,
@@ -72,6 +74,10 @@ export async function getParentPath(path: string): Promise<string | null> {
 
 export async function createFolder(parentDir: string, name: string): Promise<string> {
   return invoke<string>("create_folder", { parentDir, name });
+}
+
+export async function createEmptyFile(parentDir: string, name: string): Promise<string> {
+  return invoke<string>("create_empty_file", { parentDir, name });
 }
 
 export async function renameItem(path: string, newName: string): Promise<string> {
@@ -199,4 +205,23 @@ export async function setAsDefaultFileManager(): Promise<DefaultFileManagerStatu
 
 export async function restoreWindowsExplorer(): Promise<DefaultFileManagerStatus> {
   return invoke<DefaultFileManagerStatus>("restore_windows_explorer");
+}
+
+export async function getSevenZipStatus(): Promise<SevenZipStatus> {
+  return invoke<SevenZipStatus>("get_seven_zip_status");
+}
+
+export async function runSevenZip(
+  action: SevenZipAction,
+  paths: string[],
+): Promise<void> {
+  await invoke("run_seven_zip", { action, paths });
+}
+
+export async function openInTerminal(dirPath: string): Promise<void> {
+  await invoke("open_in_terminal", { dirPath });
+}
+
+export async function showNativeContextMenu(paths: string[]): Promise<void> {
+  await invoke("show_native_context_menu", { paths });
 }

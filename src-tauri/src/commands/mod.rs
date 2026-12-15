@@ -5,7 +5,9 @@ use crate::fs::ops::{
 use crate::fs::{self, DirListingEvent, SortDirection, SortField};
 use crate::search::{self, SearchEvent, SearchIndexState};
 use crate::watcher::WatcherManager;
-use crate::windows_shell::{self, DefaultFileManagerStatus, DriveInfo, QuickAccessItem};
+use crate::windows_shell::{
+    self, DefaultFileManagerStatus, DriveInfo, QuickAccessItem, SevenZipStatus,
+};
 use rayon::prelude::*;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
@@ -105,6 +107,11 @@ pub fn get_parent_path(path: String) -> Option<String> {
 #[tauri::command]
 pub fn create_folder(parent_dir: String, name: String) -> Result<String, String> {
     ops::create_folder(PathBuf::from(parent_dir).as_path(), &name)
+}
+
+#[tauri::command]
+pub fn create_empty_file(parent_dir: String, name: String) -> Result<String, String> {
+    ops::create_empty_file(PathBuf::from(parent_dir).as_path(), &name)
 }
 
 #[tauri::command]
@@ -288,4 +295,45 @@ pub fn set_as_default_file_manager() -> Result<DefaultFileManagerStatus, String>
 #[tauri::command]
 pub fn restore_windows_explorer() -> Result<DefaultFileManagerStatus, String> {
     windows_shell::restore_windows_explorer()
+}
+
+#[tauri::command]
+pub fn get_seven_zip_status() -> SevenZipStatus {
+    windows_shell::get_seven_zip_status()
+}
+
+#[tauri::command]
+pub fn run_seven_zip(action: String, paths: Vec<String>) -> Result<(), String> {
+    windows_shell::run_seven_zip(&action, &paths)
+}
+
+#[tauri::command]
+pub fn open_in_terminal(dir_path: String) -> Result<(), String> {
+    windows_shell::open_in_terminal(&dir_path)
+}
+
+#[tauri::command]
+pub fn show_native_context_menu(
+    window: tauri::WebviewWindow,
+    paths: Vec<String>,
+) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        let hwnd_raw = window
+            .hwnd()
+            .map_err(|e| format!("Failed to get window HWND: {e}"))?
+            .0 as isize;
+        let win_clone = window.clone();
+        win_clone
+            .run_on_main_thread(move || {
+                let _ = windows_shell::show_native_context_menu(hwnd_raw, &paths);
+            })
+            .map_err(|e| format!("Failed to schedule context menu on UI thread: {e}"))?;
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (window, paths);
+        Err("Native shell context menu is only supported on Windows".to_string())
+    }
 }

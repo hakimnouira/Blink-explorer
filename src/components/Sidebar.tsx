@@ -1,5 +1,7 @@
 import { useState } from "react";
 import {
+  ChevronDown,
+  ChevronRight,
   Download,
   FileText,
   Folder,
@@ -57,6 +59,8 @@ export function Sidebar({
   onDropOnDestination,
 }: SidebarProps) {
   const [dragOverPath, setDragOverPath] = useState<string | null>(null);
+  const [qaOpen, setQaOpen] = useState(true);
+  const [pcOpen, setPcOpen] = useState(true);
   const isWin11 = skin === "win11";
   const normalizedCurrent = currentPath.toLowerCase().replace(/[\\/]+$/, "");
 
@@ -115,14 +119,22 @@ export function Sidebar({
     >
       {/* Quick Access */}
       <section>
-        <div
-          className={`mb-1.5 px-2 text-[11px] font-semibold text-neutral-500 dark:text-neutral-400 ${
-            isWin11 ? "" : "tracking-wider uppercase"
-          }`}
-        >
-          {isWin11 ? "Quick access" : "Quick Access"}
-        </div>
-        <div className="flex flex-col gap-0.5">
+        {isWin11 ? (
+          <button
+            type="button"
+            onClick={() => setQaOpen((v) => !v)}
+            className="mb-1 flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left text-[12px] font-semibold text-neutral-700 hover:bg-black/[0.04] dark:text-neutral-200 dark:hover:bg-white/[0.05]"
+          >
+            {qaOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+            <span>Quick access</span>
+          </button>
+        ) : (
+          <div className="mb-1.5 px-2 text-[11px] font-semibold tracking-wider text-neutral-500 uppercase dark:text-neutral-400">
+            Quick Access
+          </div>
+        )}
+        {(!isWin11 || qaOpen) && (
+          <div className="flex flex-col gap-0.5">
           {quickAccess.map((item) => {
             const active = isSelected(item.path);
             const isDrop = dragOverPath === item.path;
@@ -152,7 +164,8 @@ export function Sidebar({
               </button>
             );
           })}
-        </div>
+          </div>
+        )}
       </section>
 
       {/* Pinned Favorites */}
@@ -211,14 +224,22 @@ export function Sidebar({
 
       {/* Drives */}
       <section>
-        <div
-          className={`mb-1.5 px-2 text-[11px] font-semibold text-neutral-500 dark:text-neutral-400 ${
-            isWin11 ? "" : "tracking-wider uppercase"
-          }`}
-        >
-          {isWin11 ? "This PC" : "Drives"}
-        </div>
-        <div className="flex flex-col gap-1.5">
+        {isWin11 ? (
+          <button
+            type="button"
+            onClick={() => setPcOpen((v) => !v)}
+            className="mb-1 flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left text-[12px] font-semibold text-neutral-700 hover:bg-black/[0.04] dark:text-neutral-200 dark:hover:bg-white/[0.05]"
+          >
+            {pcOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+            <span>This PC</span>
+          </button>
+        ) : (
+          <div className="mb-1.5 px-2 text-[11px] font-semibold tracking-wider text-neutral-500 uppercase dark:text-neutral-400">
+            Drives
+          </div>
+        )}
+        {(!isWin11 || pcOpen) && (
+          <div className="flex flex-col gap-1.5">
           {drives.map((drive) => {
             const active = isSelected(drive.path);
             const isDrop = dragOverPath === drive.path;
@@ -274,7 +295,8 @@ export function Sidebar({
               </button>
             );
           })}
-        </div>
+          </div>
+        )}
       </section>
     </aside>
   );

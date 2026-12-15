@@ -3,6 +3,7 @@ import { AlertCircle, FolderOpen } from "lucide-react";
 import { ConfirmDeleteModal } from "./components/ConfirmDeleteModal";
 import { ConflictModal } from "./components/ConflictModal";
 import { ContextMenu } from "./components/ContextMenu";
+import { DetailsPane } from "./components/DetailsPane";
 import { FileGridView } from "./components/FileGridView";
 import { FileListView } from "./components/FileListView";
 import { NamePromptModal } from "./components/NamePromptModal";
@@ -20,22 +21,27 @@ import {
   calculateFolderSizes,
   cancelFolderSizes,
   cancelTransfer,
+  createEmptyFile,
   createFolder,
   getDrives,
   getItemProperties,
   getParentPath,
   getQuickAccess,
+  getSevenZipStatus,
   getStartupPath,
   listDirectory,
   listenFsChanged,
   listenTransferConflict,
   listenTransferProgress,
+  openInTerminal,
   openInWindowsExplorer,
   openWithDefaultApp,
   permanentDeleteItems,
   renameItem,
   resolvePath,
   resolveTransferConflict,
+  runSevenZip,
+  showNativeContextMenu,
   startTransfer,
   trashItems,
   unwatchDirectory,
@@ -51,6 +57,8 @@ import type {
   PinnedFavorite,
   QuickAccessItem,
   SearchEntry,
+  SevenZipAction,
+  SevenZipStatus,
   SortDirection,
   SortField,
   TabState,
@@ -141,6 +149,7 @@ export default function App() {
   } | null>(null);
   const [nameModal, setNameModal] = useState<
     | { mode: "newFolder"; parentDir: string }
+    | { mode: "newFile"; parentDir: string }
     | { mode: "rename"; entry: FileEntry }
     | null
   >(null);
@@ -154,9 +163,15 @@ export default function App() {
   const [transferJobs, setTransferJobs] = useState<TransferProgressPayload[]>([]);
   const [conflictQueue, setConflictQueue] = useState<TransferConflictPayload[]>([]);
 
-  // Phase 3 & 4 state
+  // Phase 3 & 4 & Windows 11 integration state
   const [searchOpen, setSearchOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [sevenZip, setSevenZip] = useState<SevenZipStatus>({
+    installed: false,
+    guiExe: null,
+    fmExe: null,
+  });
   const [previewEntry, setPreviewEntry] = useState<FileEntry | null>(null);
   const [folderSizes, setFolderSizes] = useState<Record<string, number>>({});
   const folderSizeReqRef = useRef(0);
@@ -287,6 +302,11 @@ export default function App() {
   // Initial startup load
   useEffect(() => {
     let cancelled = false;
+    getSevenZipStatus()
+      .then((sz) => {
+        if (!cancelled) setSevenZip(sz);
+      })
+      .catch(() => {});
     (async () => {
       const [qa, drv, startupPath] = await Promise.all([
         getQuickAccess(),
@@ -903,6 +923,18 @@ export default function App() {
         }
       }
 
+      if (e.shiftKey && e.key === "F10") {
+        e.preventDefault();
+        const targets =
+          activeTab.selectedPaths.length > 0
+            ? activeTab.selectedPaths
+            : [activeTab.path];
+        showNativeContextMenu(targets).catch((err: unknown) => {
+          setAddressError(err instanceof Error ? err.message : String(err));
+        });
+        return;
+      }
+
       if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "n") {
         e.preventDefault();
         setNameModal({ mode: "newFolder", parentDir: activeTab.path });
@@ -1089,6 +1121,7 @@ export default function App() {
         isPinned={isCurrentPinned}
         showHidden={showHidden}
         showFolderSizes={showFolderSizes}
+        detailsOpen={detailsOpen}
         hasClipboard={Boolean(clipboard && clipboard.paths.length > 0)}
         selectedCount={activeTab.selectedPaths.length}
         viewMode={activeTab.viewMode}
@@ -1106,6 +1139,9 @@ export default function App() {
         onNewFolder={() =>
           setNameModal({ mode: "newFolder", parentDir: activeTab.path })
         }
+        onNewTextFile={() =>
+          setNameModal({ mode: "newFile", parentDir: activeTab.path })
+        }
         onCut={() => handleCopyCut("cut")}
         onCopy={() => handleCopyCut("copy")}
         onPaste={() => void handlePasteInto(activeTab.path)}
@@ -1117,9 +1153,40 @@ export default function App() {
             if (entry) setNameModal({ mode: "rename", entry });
           }
         }}
+        onCopyPath={() => {
+          const text =
+            activeTab.selectedPaths.length > 0
+              ? activeTab.selectedPaths.join("\n")
+              : activeTab.path;
+          void navigator.clipboard.writeText(text);
+        }}
         onDelete={() => void handleTrashPaths(activeTab.selectedPaths)}
+        onSelectAll={() =>
+          setTabs((prev) =>
+            prev.map((t) =>
+              t.id === activeTab.id
+                ? {
+                    ...t,
+                    selectedPaths: t.entries.map((x) => x.path),
+                    anchorPath: t.entries[0]?.path ?? null,
+                  }
+                : t,
+            ),
+          )
+        }
         onOpenSearch={() => setSearchOpen(true)}
+        onOpenTerminal={() => {
+          openInTerminal(activeTab.path).catch((err: unknown) => {
+            setAddressError(err instanceof Error ? err.message : String(err));
+          });
+        }}
+        onOpenInExplorer={() => {
+          openInWindowsExplorer(activeTab.path).catch((err: unknown) => {
+            setAddressError(err instanceof Error ? err.message : String(err));
+          });
+        }}
         onOpenSettings={() => setSettingsOpen(true)}
+        onToggleDetails={() => setDetailsOpen((prev) => !prev)}
         onToggleFolderSizes={() =>
           handleUpdateSettings({ showFolderSizes: !showFolderSizes })
         }
@@ -1207,6 +1274,24 @@ export default function App() {
             />
           )}
         </main>
+
+        {detailsOpen && (
+          <DetailsPane
+            skin={settings.skin}
+            currentPath={activeTab.path}
+            folderTitle={activeTab.title}
+            totalItems={activeTab.entries.length}
+            selectedEntries={selectedEntries}
+            onOpen={handleOpenEntry}
+            onProperties={(p) => void handleOpenProperties(p)}
+            onOpenInExplorer={(p) => {
+              openInWindowsExplorer(p).catch((err: unknown) => {
+                setAddressError(err instanceof Error ? err.message : String(err));
+              });
+            }}
+            onClose={() => setDetailsOpen(false)}
+          />
+        )}
       </div>
 
       <StatusBar
@@ -1230,6 +1315,7 @@ export default function App() {
           targetEntry={contextMenu.entry}
           selectedCount={activeTab.selectedPaths.length}
           hasClipboard={Boolean(clipboard && clipboard.paths.length > 0)}
+          sevenZipInstalled={sevenZip.installed}
           onClose={() => setContextMenu(null)}
           onOpen={() => {
             if (contextMenu.entry) handleOpenEntry(contextMenu.entry);
@@ -1254,12 +1340,23 @@ export default function App() {
           onNewFolder={() =>
             setNameModal({ mode: "newFolder", parentDir: activeTab.path })
           }
+          onNewTextFile={() =>
+            setNameModal({ mode: "newFile", parentDir: activeTab.path })
+          }
           onCopyPath={() => {
             const text =
               activeTab.selectedPaths.length > 0
                 ? activeTab.selectedPaths.join("\n")
                 : activeTab.path;
             void navigator.clipboard.writeText(text);
+          }}
+          onOpenInTerminal={() => {
+            const dir = contextMenu.entry?.isDir
+              ? contextMenu.entry.path
+              : activeTab.path;
+            openInTerminal(dir).catch((err: unknown) => {
+              setAddressError(err instanceof Error ? err.message : String(err));
+            });
           }}
           onOpenInExplorer={() => {
             const target = contextMenu.entry?.path ?? activeTab.path;
@@ -1272,23 +1369,55 @@ export default function App() {
             void handleOpenProperties(target);
           }}
           onRefresh={handleRefresh}
+          onSevenZip={(action: SevenZipAction) => {
+            const targets =
+              activeTab.selectedPaths.length > 0
+                ? activeTab.selectedPaths
+                : contextMenu.entry
+                  ? [contextMenu.entry.path]
+                  : [];
+            runSevenZip(action, targets).catch((err: unknown) => {
+              setAddressError(err instanceof Error ? err.message : String(err));
+            });
+          }}
+          onShowMoreOptions={() => {
+            const targets =
+              activeTab.selectedPaths.length > 0
+                ? activeTab.selectedPaths
+                : contextMenu.entry
+                  ? [contextMenu.entry.path]
+                  : [activeTab.path];
+            showNativeContextMenu(targets).catch((err: unknown) => {
+              setAddressError(err instanceof Error ? err.message : String(err));
+            });
+          }}
         />
       )}
 
       {nameModal && (
         <NamePromptModal
-          title={nameModal.mode === "newFolder" ? "New Folder" : "Rename"}
+          title={
+            nameModal.mode === "newFolder"
+              ? "New Folder"
+              : nameModal.mode === "newFile"
+                ? "New Text Document"
+                : "Rename"
+          }
           initialValue={
-            nameModal.mode === "newFolder" ? "New Folder" : nameModal.entry.name
+            nameModal.mode === "newFolder"
+              ? "New Folder"
+              : nameModal.mode === "newFile"
+                ? "New Text Document.txt"
+                : nameModal.entry.name
           }
-          submitLabel={nameModal.mode === "newFolder" ? "Create" : "Rename"}
-          selectStemOnly={
-            nameModal.mode === "rename" && !nameModal.entry.isDir
-          }
+          submitLabel={nameModal.mode === "rename" ? "Rename" : "Create"}
+          selectStemOnly={nameModal.mode !== "newFolder"}
           onClose={() => setNameModal(null)}
           onSubmit={async (value) => {
             if (nameModal.mode === "newFolder") {
               await createFolder(nameModal.parentDir, value);
+            } else if (nameModal.mode === "newFile") {
+              await createEmptyFile(nameModal.parentDir, value);
             } else {
               await renameItem(nameModal.entry.path, value);
             }

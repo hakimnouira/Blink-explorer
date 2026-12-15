@@ -107,6 +107,19 @@ pub fn create_folder(parent_dir: &Path, name: &str) -> Result<String, String> {
     Ok(target.to_string_lossy().into_owned())
 }
 
+pub fn create_empty_file(parent_dir: &Path, name: &str) -> Result<String, String> {
+    let valid = validate_entry_name(name)?;
+    if !parent_dir.is_dir() {
+        return Err(format!("Parent folder not found: {}", parent_dir.display()));
+    }
+    let target = parent_dir.join(&valid);
+    if target.exists() {
+        return Err(format!("A file or folder named \"{valid}\" already exists"));
+    }
+    File::create(&target).map_err(|e| format!("Could not create file: {e}"))?;
+    Ok(target.to_string_lossy().into_owned())
+}
+
 pub fn rename_item(path: &Path, new_name: &str) -> Result<String, String> {
     let valid = validate_entry_name(new_name)?;
     if !path.exists() {

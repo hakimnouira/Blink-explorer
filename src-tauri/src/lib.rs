@@ -191,6 +191,7 @@ pub fn run() {
             commands::resolve_path,
             commands::get_parent_path,
             commands::create_folder,
+            commands::create_empty_file,
             commands::rename_item,
             commands::trash_items,
             commands::permanent_delete_items,
@@ -206,6 +207,10 @@ pub fn run() {
             commands::get_default_file_manager_status,
             commands::set_as_default_file_manager,
             commands::restore_windows_explorer,
+            commands::get_seven_zip_status,
+            commands::run_seven_zip,
+            commands::open_in_terminal,
+            commands::show_native_context_menu,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Blink Explorer");
