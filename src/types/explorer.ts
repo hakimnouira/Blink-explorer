@@ -161,9 +161,11 @@ export interface TextPreview {
 }
 
 export type ThemeMode = "system" | "light" | "dark";
+export type SkinId = "blink" | "win11";
 
 export interface AppSettings {
   theme: ThemeMode;
+  skin: SkinId;
   defaultView: ViewMode;
   showHidden: boolean;
   showFolderSizes: boolean;

@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import type { FileEntry } from "../types/explorer";
+import type { FileEntry, SkinId } from "../types/explorer";
 import { EntryThumbnail } from "./FileIcon";
 
 interface FileGridViewProps {
   entries: FileEntry[];
+  skin: SkinId;
   selectedPaths: string[];
   cutPaths: Set<string>;
   onSelect: (entry: FileEntry, e: React.MouseEvent) => void;
@@ -17,6 +18,7 @@ interface FileGridViewProps {
 
 export function FileGridView({
   entries,
+  skin,
   selectedPaths,
   cutPaths,
   onSelect,
@@ -58,6 +60,8 @@ export function FileGridView({
     overscan: 8,
   });
 
+  const isWin11 = skin === "win11";
+
   return (
     <div
       ref={parentRef}
@@ -70,7 +74,9 @@ export function FileGridView({
           onContextMenu(null, e);
         }
       }}
-      className="h-full overflow-y-auto bg-white p-3 dark:bg-neutral-950"
+      className={`h-full overflow-y-auto p-3 ${
+        isWin11 ? "bg-[var(--win11-canvas-bg)]" : "bg-white dark:bg-neutral-950"
+      }`}
     >
       <div
         style={{
@@ -164,9 +170,13 @@ export function FileGridView({
                     className={`flex cursor-default flex-col items-center justify-start gap-2 rounded-xl p-2.5 text-center select-none transition-colors ${
                       isDropTarget
                         ? "bg-blue-500/20 ring-2 ring-blue-500"
-                        : isSelected
-                          ? "bg-blue-500/15 text-blue-900 ring-1 ring-blue-500/40 dark:bg-blue-500/25 dark:text-blue-100"
-                          : "text-neutral-800 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-900"
+                        : isWin11
+                          ? isSelected
+                            ? "bg-[var(--win11-selected)] ring-1 ring-[var(--win11-selected-border)] text-neutral-900 dark:text-neutral-100"
+                            : "text-neutral-800 hover:bg-[var(--win11-hover)] dark:text-neutral-200"
+                          : isSelected
+                            ? "bg-blue-500/15 text-blue-900 ring-1 ring-blue-500/40 dark:bg-blue-500/25 dark:text-blue-100"
+                            : "text-neutral-800 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-900"
                     } ${isCut ? "opacity-45" : entry.isHidden ? "opacity-65" : ""}`}
                   >
                     <EntryThumbnail
@@ -174,6 +184,7 @@ export function FileGridView({
                       isDir={entry.isDir}
                       extension={entry.extension}
                       size={44}
+                      skin={skin}
                     />
                     <span className="line-clamp-2 w-full text-xs leading-tight break-words">
                       {entry.name}

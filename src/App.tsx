@@ -64,6 +64,7 @@ const SETTINGS_STORAGE_KEY = "blink_explorer_settings_v1";
 
 const DEFAULT_SETTINGS: AppSettings = {
   theme: "system",
+  skin: "blink",
   defaultView: "list",
   showHidden: false,
   showFolderSizes: false,
@@ -190,9 +191,10 @@ export default function App() {
     }
   }, [settings]);
 
-  // Apply Light / Dark / System theme
+  // Apply Light / Dark / System theme & skin
   useEffect(() => {
     const root = document.documentElement;
+    root.dataset.skin = settings.skin;
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
 
     const applyTheme = () => {
@@ -210,7 +212,7 @@ export default function App() {
       return () => mq.removeEventListener("change", applyTheme);
     }
     return undefined;
-  }, [settings.theme]);
+  }, [settings.theme, settings.skin]);
 
   const loadTabDirectory = useCallback(
     (
@@ -1071,6 +1073,7 @@ export default function App() {
       <TabBar
         tabs={tabs}
         activeTabId={activeTab.id}
+        skin={settings.skin}
         onSelectTab={setActiveTabId}
         onCloseTab={handleCloseTab}
         onNewTab={() => handleOpenInNewTab(activeTab.path)}
@@ -1078,6 +1081,7 @@ export default function App() {
 
       <Toolbar
         path={activeTab.path}
+        skin={settings.skin}
         canGoBack={activeTab.historyIndex > 0}
         canGoForward={activeTab.historyIndex < activeTab.history.length - 1}
         canGoUp={canGoUp}
@@ -1086,6 +1090,7 @@ export default function App() {
         showHidden={showHidden}
         showFolderSizes={showFolderSizes}
         hasClipboard={Boolean(clipboard && clipboard.paths.length > 0)}
+        selectedCount={activeTab.selectedPaths.length}
         viewMode={activeTab.viewMode}
         sortField={activeTab.sortField}
         sortDirection={activeTab.sortDirection}
@@ -1101,7 +1106,18 @@ export default function App() {
         onNewFolder={() =>
           setNameModal({ mode: "newFolder", parentDir: activeTab.path })
         }
+        onCut={() => handleCopyCut("cut")}
+        onCopy={() => handleCopyCut("copy")}
         onPaste={() => void handlePasteInto(activeTab.path)}
+        onRename={() => {
+          if (activeTab.selectedPaths.length === 1) {
+            const entry = activeTab.entries.find(
+              (x) => x.path === activeTab.selectedPaths[0],
+            );
+            if (entry) setNameModal({ mode: "rename", entry });
+          }
+        }}
+        onDelete={() => void handleTrashPaths(activeTab.selectedPaths)}
         onOpenSearch={() => setSearchOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
         onToggleFolderSizes={() =>
@@ -1120,6 +1136,7 @@ export default function App() {
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <Sidebar
           currentPath={activeTab.path}
+          skin={settings.skin}
           quickAccess={quickAccess}
           favorites={favorites}
           drives={drives}
@@ -1156,6 +1173,7 @@ export default function App() {
           ) : activeTab.viewMode === "list" ? (
             <FileListView
               entries={activeTab.entries}
+              skin={settings.skin}
               selectedPaths={activeTab.selectedPaths}
               cutPaths={cutPathsSet}
               folderSizes={folderSizes}
@@ -1175,6 +1193,7 @@ export default function App() {
           ) : (
             <FileGridView
               entries={activeTab.entries}
+              skin={settings.skin}
               selectedPaths={activeTab.selectedPaths}
               cutPaths={cutPathsSet}
               onSelect={handleSelectEntry}
@@ -1195,6 +1214,13 @@ export default function App() {
         selectedEntries={selectedEntries}
         skippedCount={activeTab.skippedCount}
         loading={activeTab.loading}
+        skin={settings.skin}
+        viewMode={activeTab.viewMode}
+        onChangeViewMode={(mode) =>
+          setTabs((prev) =>
+            prev.map((t) => (t.id === activeTab.id ? { ...t, viewMode: mode } : t)),
+          )
+        }
       />
 
       {contextMenu && (

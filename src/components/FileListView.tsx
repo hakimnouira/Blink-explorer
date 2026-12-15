@@ -2,11 +2,12 @@ import { useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { formatBytes, formatDate } from "../lib/format";
-import type { FileEntry, SortDirection, SortField } from "../types/explorer";
+import type { FileEntry, SkinId, SortDirection, SortField } from "../types/explorer";
 import { EntryThumbnail } from "./FileIcon";
 
 interface FileListViewProps {
   entries: FileEntry[];
+  skin: SkinId;
   selectedPaths: string[];
   cutPaths: Set<string>;
   folderSizes: Record<string, number>;
@@ -24,6 +25,7 @@ interface FileListViewProps {
 
 export function FileListView({
   entries,
+  skin,
   selectedPaths,
   cutPaths,
   folderSizes,
@@ -58,10 +60,22 @@ export function FileListView({
     );
   };
 
+  const isWin11 = skin === "win11";
+
   return (
-    <div className="flex h-full flex-col overflow-hidden bg-white dark:bg-neutral-950">
+    <div
+      className={`flex h-full flex-col overflow-hidden ${
+        isWin11 ? "bg-[var(--win11-canvas-bg)]" : "bg-white dark:bg-neutral-950"
+      }`}
+    >
       {/* Column Header */}
-      <div className="grid grid-cols-[minmax(220px,1fr)_170px_140px_100px] items-center border-b border-neutral-200/80 bg-neutral-50/90 px-4 py-1.5 text-xs font-medium text-neutral-500 select-none dark:border-neutral-800 dark:bg-neutral-900/70 dark:text-neutral-400">
+      <div
+        className={`grid grid-cols-[minmax(220px,1fr)_170px_140px_100px] items-center px-4 py-1.5 text-xs font-medium text-neutral-500 select-none dark:text-neutral-400 ${
+          isWin11
+            ? "border-b border-[var(--win11-border)] bg-[var(--win11-canvas-bg)]"
+            : "border-b border-neutral-200/80 bg-neutral-50/90 dark:border-neutral-800 dark:bg-neutral-900/70"
+        }`}
+      >
         <button
           type="button"
           onClick={() => onSortChange("name")}
@@ -188,9 +202,13 @@ export function FileListView({
                 className={`grid cursor-default grid-cols-[minmax(220px,1fr)_170px_140px_100px] items-center rounded-md px-2 text-[13px] select-none transition-colors ${
                   isDropTarget
                     ? "bg-blue-500/20 ring-1 ring-blue-500"
-                    : isSelected
-                      ? "bg-blue-500/15 text-blue-900 dark:bg-blue-500/25 dark:text-blue-100"
-                      : "text-neutral-800 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-900"
+                    : isWin11
+                      ? isSelected
+                        ? "bg-[var(--win11-selected)] ring-1 ring-[var(--win11-selected-border)] text-neutral-900 dark:text-neutral-100"
+                        : "text-neutral-800 hover:bg-[var(--win11-hover)] dark:text-neutral-200"
+                      : isSelected
+                        ? "bg-blue-500/15 text-blue-900 dark:bg-blue-500/25 dark:text-blue-100"
+                        : "text-neutral-800 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-900"
                 } ${isCut ? "opacity-45" : entry.isHidden ? "opacity-65" : ""}`}
               >
                 <div className="flex min-w-0 items-center gap-2.5 pr-3">
@@ -199,6 +217,7 @@ export function FileListView({
                     isDir={entry.isDir}
                     extension={entry.extension}
                     size={18}
+                    skin={skin}
                   />
                   <span className="truncate">{entry.name}</span>
                 </div>

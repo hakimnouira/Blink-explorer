@@ -12,10 +12,11 @@ import {
   X,
 } from "lucide-react";
 import { formatBytes } from "../lib/format";
-import type { DriveInfo, PinnedFavorite, QuickAccessItem } from "../types/explorer";
+import type { DriveInfo, PinnedFavorite, QuickAccessItem, SkinId } from "../types/explorer";
 
 interface SidebarProps {
   currentPath: string;
+  skin: SkinId;
   quickAccess: QuickAccessItem[];
   favorites: PinnedFavorite[];
   drives: DriveInfo[];
@@ -46,6 +47,7 @@ function QuickIcon({ icon }: { icon: string }) {
 
 export function Sidebar({
   currentPath,
+  skin,
   quickAccess,
   favorites,
   drives,
@@ -55,6 +57,7 @@ export function Sidebar({
   onDropOnDestination,
 }: SidebarProps) {
   const [dragOverPath, setDragOverPath] = useState<string | null>(null);
+  const isWin11 = skin === "win11";
   const normalizedCurrent = currentPath.toLowerCase().replace(/[\\/]+$/, "");
 
   const isSelected = (path: string) =>
@@ -87,12 +90,37 @@ export function Sidebar({
     },
   });
 
+  const itemClass = (active: boolean, isDrop: boolean) => {
+    if (isWin11) {
+      if (isDrop) return "bg-blue-500/20 ring-1 ring-blue-500";
+      if (active) {
+        return "relative bg-black/[0.05] font-medium text-neutral-900 dark:bg-white/[0.08] dark:text-neutral-100";
+      }
+      return "text-neutral-800 hover:bg-black/[0.04] dark:text-neutral-200 dark:hover:bg-white/[0.05]";
+    }
+    if (isDrop) return "bg-blue-500/20 ring-1 ring-blue-500";
+    if (active) {
+      return "bg-blue-500/12 font-medium text-blue-700 dark:bg-blue-500/20 dark:text-blue-300";
+    }
+    return "text-neutral-700 hover:bg-neutral-200/60 dark:text-neutral-300 dark:hover:bg-neutral-800/70";
+  };
+
   return (
-    <aside className="flex h-full w-60 shrink-0 flex-col gap-5 overflow-y-auto border-r border-neutral-200/80 bg-neutral-50/90 p-2.5 select-none dark:border-neutral-800 dark:bg-neutral-900/60">
+    <aside
+      className={`flex h-full w-60 shrink-0 flex-col gap-5 overflow-y-auto p-2.5 select-none ${
+        isWin11
+          ? "border-r border-[var(--win11-border)] bg-[var(--win11-sidebar-bg)]"
+          : "border-r border-neutral-200/80 bg-neutral-50/90 dark:border-neutral-800 dark:bg-neutral-900/60"
+      }`}
+    >
       {/* Quick Access */}
       <section>
-        <div className="mb-1.5 px-2 text-[11px] font-semibold tracking-wider text-neutral-500 uppercase dark:text-neutral-400">
-          Quick Access
+        <div
+          className={`mb-1.5 px-2 text-[11px] font-semibold text-neutral-500 dark:text-neutral-400 ${
+            isWin11 ? "" : "tracking-wider uppercase"
+          }`}
+        >
+          {isWin11 ? "Quick access" : "Quick Access"}
         </div>
         <div className="flex flex-col gap-0.5">
           {quickAccess.map((item) => {
@@ -111,14 +139,14 @@ export function Sidebar({
                   }
                 }}
                 title={item.path}
-                className={`flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors ${
-                  isDrop
-                    ? "bg-blue-500/20 ring-1 ring-blue-500"
-                    : active
-                      ? "bg-blue-500/12 font-medium text-blue-700 dark:bg-blue-500/20 dark:text-blue-300"
-                      : "text-neutral-700 hover:bg-neutral-200/60 dark:text-neutral-300 dark:hover:bg-neutral-800/70"
-                }`}
+                className={`flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-[13px] transition-colors ${itemClass(
+                  active,
+                  isDrop,
+                )}`}
               >
+                {isWin11 && active && (
+                  <span className="absolute left-0 h-4 w-[3px] rounded-full bg-[var(--win11-accent)]" />
+                )}
                 <QuickIcon icon={item.icon} />
                 <span className="truncate">{item.name}</span>
               </button>
@@ -130,7 +158,11 @@ export function Sidebar({
       {/* Pinned Favorites */}
       {favorites.length > 0 && (
         <section>
-          <div className="mb-1.5 px-2 text-[11px] font-semibold tracking-wider text-neutral-500 uppercase dark:text-neutral-400">
+          <div
+            className={`mb-1.5 px-2 text-[11px] font-semibold text-neutral-500 dark:text-neutral-400 ${
+              isWin11 ? "" : "tracking-wider uppercase"
+            }`}
+          >
             Favorites
           </div>
           <div className="flex flex-col gap-0.5">
@@ -149,14 +181,14 @@ export function Sidebar({
                     }
                   }}
                   title={fav.path}
-                  className={`group flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] transition-colors ${
-                    isDrop
-                      ? "bg-blue-500/20 ring-1 ring-blue-500"
-                      : active
-                        ? "bg-blue-500/12 font-medium text-blue-700 dark:bg-blue-500/20 dark:text-blue-300"
-                        : "text-neutral-700 hover:bg-neutral-200/60 dark:text-neutral-300 dark:hover:bg-neutral-800/70"
-                  }`}
+                  className={`group flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13px] transition-colors ${itemClass(
+                    active,
+                    isDrop,
+                  )}`}
                 >
+                  {isWin11 && active && (
+                    <span className="absolute left-0 h-4 w-[3px] rounded-full bg-[var(--win11-accent)]" />
+                  )}
                   <Pin size={14} className="shrink-0 text-amber-500" />
                   <span className="min-w-0 flex-1 truncate">{fav.name}</span>
                   <button
@@ -179,8 +211,12 @@ export function Sidebar({
 
       {/* Drives */}
       <section>
-        <div className="mb-1.5 px-2 text-[11px] font-semibold tracking-wider text-neutral-500 uppercase dark:text-neutral-400">
-          Drives
+        <div
+          className={`mb-1.5 px-2 text-[11px] font-semibold text-neutral-500 dark:text-neutral-400 ${
+            isWin11 ? "" : "tracking-wider uppercase"
+          }`}
+        >
+          {isWin11 ? "This PC" : "Drives"}
         </div>
         <div className="flex flex-col gap-1.5">
           {drives.map((drive) => {
@@ -189,8 +225,11 @@ export function Sidebar({
             const ratio =
               drive.totalBytes > 0 ? drive.usedBytes / drive.totalBytes : 0;
             const pct = Math.min(100, Math.round(ratio * 100));
-            const barColor =
-              pct >= 90
+            const barColor = isWin11
+              ? pct >= 90
+                ? "bg-[#DA2626]"
+                : "bg-[#26A0DA]"
+              : pct >= 90
                 ? "bg-red-500"
                 : pct >= 80
                   ? "bg-amber-500"
@@ -209,14 +248,14 @@ export function Sidebar({
                   }
                 }}
                 title={`${drive.label} (${drive.letter}:) — ${formatBytes(drive.freeBytes)} free of ${formatBytes(drive.totalBytes)}`}
-                className={`flex flex-col gap-1.5 rounded-lg px-2.5 py-2 text-left transition-colors ${
-                  isDrop
-                    ? "bg-blue-500/20 ring-1 ring-blue-500"
-                    : active
-                      ? "bg-blue-500/12 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300"
-                      : "text-neutral-700 hover:bg-neutral-200/60 dark:text-neutral-300 dark:hover:bg-neutral-800/70"
-                }`}
+                className={`flex flex-col gap-1.5 rounded-md px-2.5 py-2 text-left transition-colors ${itemClass(
+                  active,
+                  isDrop,
+                )}`}
               >
+                {isWin11 && active && (
+                  <span className="absolute top-2.5 left-0 h-4 w-[3px] rounded-full bg-[var(--win11-accent)]" />
+                )}
                 <div className="flex items-center gap-2">
                   <HardDrive size={15} className="shrink-0 text-neutral-500 dark:text-neutral-400" />
                   <span className="min-w-0 flex-1 truncate text-[13px] font-medium">

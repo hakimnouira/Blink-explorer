@@ -5,22 +5,27 @@ import {
   ArrowUp,
   ChevronRight,
   ClipboardPaste,
+  Copy,
   Eye,
   EyeOff,
   FolderPlus,
   HardDrive,
   LayoutGrid,
   List,
+  Pencil,
   RefreshCw,
+  Scissors,
   Search,
   Settings,
   Star,
+  Trash2,
 } from "lucide-react";
-import { parseBreadcrumbs } from "../lib/format";
-import type { SortDirection, SortField, ViewMode } from "../types/explorer";
+import { getFolderTitle, parseBreadcrumbs } from "../lib/format";
+import type { SkinId, SortDirection, SortField, ViewMode } from "../types/explorer";
 
 interface ToolbarProps {
   path: string;
+  skin: SkinId;
   canGoBack: boolean;
   canGoForward: boolean;
   canGoUp: boolean;
@@ -29,6 +34,7 @@ interface ToolbarProps {
   showHidden: boolean;
   showFolderSizes: boolean;
   hasClipboard: boolean;
+  selectedCount: number;
   viewMode: ViewMode;
   sortField: SortField;
   sortDirection: SortDirection;
@@ -42,7 +48,11 @@ interface ToolbarProps {
   onNavigate: (path: string) => void;
   onAddressSubmit: (rawPath: string) => void;
   onNewFolder: () => void;
+  onCut: () => void;
+  onCopy: () => void;
   onPaste: () => void;
+  onRename: () => void;
+  onDelete: () => void;
   onOpenSearch: () => void;
   onOpenSettings: () => void;
   onToggleFolderSizes: () => void;
@@ -54,6 +64,7 @@ interface ToolbarProps {
 
 export function Toolbar({
   path,
+  skin,
   canGoBack,
   canGoForward,
   canGoUp,
@@ -62,6 +73,7 @@ export function Toolbar({
   showHidden,
   showFolderSizes,
   hasClipboard,
+  selectedCount,
   viewMode,
   sortField,
   sortDirection,
@@ -75,7 +87,11 @@ export function Toolbar({
   onNavigate,
   onAddressSubmit,
   onNewFolder,
+  onCut,
+  onCopy,
   onPaste,
+  onRename,
+  onDelete,
   onOpenSearch,
   onOpenSettings,
   onToggleFolderSizes,
@@ -102,6 +118,280 @@ export function Toolbar({
   }, [addressEditing, path]);
 
   const segments = parseBreadcrumbs(path);
+  const isWin11 = skin === "win11";
+  const folderTitle = getFolderTitle(path);
+
+  const addressBarEl = (
+    <div
+      onClick={() => {
+        if (!addressEditing) onSetAddressEditing(true);
+      }}
+      className={`flex h-8 min-w-0 flex-1 items-center rounded-lg border px-2 text-sm transition-colors ${
+        addressEditing
+          ? "border-blue-500 bg-white ring-2 ring-blue-500/20 dark:bg-neutral-900"
+          : isWin11
+            ? "cursor-text border-[var(--win11-border)] bg-[var(--win11-pill-bg)] hover:opacity-95"
+            : "cursor-text border-neutral-200 bg-neutral-100/80 hover:bg-neutral-100 dark:border-neutral-800 dark:bg-neutral-900/90 dark:hover:bg-neutral-900"
+      }`}
+    >
+      {addressEditing ? (
+        <form
+          className="flex w-full items-center"
+          onSubmit={(e) => {
+            e.preventDefault();
+            onAddressSubmit(draftPath);
+          }}
+        >
+          <input
+            ref={inputRef}
+            type="text"
+            value={draftPath}
+            onChange={(e) => setDraftPath(e.target.value)}
+            onBlur={() => onSetAddressEditing(false)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.stopPropagation();
+                setDraftPath(path);
+                onSetAddressEditing(false);
+              }
+            }}
+            className="w-full bg-transparent text-xs text-neutral-900 outline-none dark:text-neutral-100"
+            placeholder="Enter a folder path (e.g. C:\Users)"
+          />
+        </form>
+      ) : (
+        <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto">
+          {segments.map((seg, idx) => (
+            <div key={seg.path} className="flex shrink-0 items-center">
+              {idx > 0 && (
+                <ChevronRight size={13} className="mx-0.5 text-neutral-400" />
+              )}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onNavigate(seg.path);
+                }}
+                className={`rounded px-1.5 py-0.5 text-xs transition-colors hover:bg-neutral-200/80 dark:hover:bg-neutral-800 ${
+                  idx === segments.length - 1
+                    ? "font-semibold text-neutral-900 dark:text-neutral-100"
+                    : "text-neutral-600 dark:text-neutral-400"
+                }`}
+              >
+                {seg.label}
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
+  if (isWin11) {
+    return (
+      <div className="flex flex-col border-b border-[var(--win11-border)]">
+        {/* Windows 11 Row 1: Navigation Bar + Search Box */}
+        <div className="flex h-11 items-center gap-2 bg-[var(--win11-navbar-bg)] px-3">
+          <div className="flex items-center gap-0.5">
+            <button
+              type="button"
+              disabled={!canGoBack}
+              onClick={onBack}
+              title="Back (Alt+Left)"
+              className="flex h-8 w-8 items-center justify-center rounded-md text-neutral-700 transition-colors hover:bg-black/[0.05] disabled:opacity-35 disabled:hover:bg-transparent dark:text-neutral-300 dark:hover:bg-white/[0.07]"
+            >
+              <ArrowLeft size={16} />
+            </button>
+            <button
+              type="button"
+              disabled={!canGoForward}
+              onClick={onForward}
+              title="Forward (Alt+Right)"
+              className="flex h-8 w-8 items-center justify-center rounded-md text-neutral-700 transition-colors hover:bg-black/[0.05] disabled:opacity-35 disabled:hover:bg-transparent dark:text-neutral-300 dark:hover:bg-white/[0.07]"
+            >
+              <ArrowRight size={16} />
+            </button>
+            <button
+              type="button"
+              disabled={!canGoUp}
+              onClick={onUp}
+              title="Up one folder (Alt+Up)"
+              className="flex h-8 w-8 items-center justify-center rounded-md text-neutral-700 transition-colors hover:bg-black/[0.05] disabled:opacity-35 disabled:hover:bg-transparent dark:text-neutral-300 dark:hover:bg-white/[0.07]"
+            >
+              <ArrowUp size={16} />
+            </button>
+            <button
+              type="button"
+              onClick={onRefresh}
+              title="Refresh (F5)"
+              className="flex h-8 w-8 items-center justify-center rounded-md text-neutral-700 transition-colors hover:bg-black/[0.05] dark:text-neutral-300 dark:hover:bg-white/[0.07]"
+            >
+              <RefreshCw
+                size={15}
+                className={loading ? "animate-spin text-[var(--win11-accent)]" : ""}
+              />
+            </button>
+          </div>
+
+          {addressBarEl}
+
+          {/* Windows 11 Search Box */}
+          <button
+            type="button"
+            onClick={onOpenSearch}
+            title="Search (Ctrl+K)"
+            className="flex h-8 w-56 shrink-0 items-center gap-2 rounded-lg border border-[var(--win11-border)] bg-[var(--win11-pill-bg)] px-3 text-left text-xs text-neutral-500 transition-colors hover:opacity-90 dark:text-neutral-400"
+          >
+            <Search size={14} className="shrink-0" />
+            <span className="truncate">Search {folderTitle}</span>
+          </button>
+        </div>
+
+        {/* Windows 11 Row 2: Command Bar */}
+        <div className="flex h-11 items-center justify-between gap-2 border-t border-[var(--win11-border)] bg-[var(--win11-cmdbar-bg)] px-3 select-none">
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={onNewFolder}
+              title="New folder (Ctrl+Shift+N)"
+              className="flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-neutral-800 transition-colors hover:bg-black/[0.05] dark:text-neutral-200 dark:hover:bg-white/[0.07]"
+            >
+              <FolderPlus size={15} className="text-[var(--win11-accent)]" />
+              <span>New</span>
+            </button>
+
+            <div className="mx-1 h-5 w-px bg-neutral-300/80 dark:bg-neutral-700" />
+
+            <button
+              type="button"
+              disabled={selectedCount === 0}
+              onClick={onCut}
+              title="Cut (Ctrl+X)"
+              className="flex h-8 w-8 items-center justify-center rounded-md text-neutral-700 transition-colors hover:bg-black/[0.05] disabled:opacity-35 disabled:hover:bg-transparent dark:text-neutral-300 dark:hover:bg-white/[0.07]"
+            >
+              <Scissors size={15} />
+            </button>
+            <button
+              type="button"
+              disabled={selectedCount === 0}
+              onClick={onCopy}
+              title="Copy (Ctrl+C)"
+              className="flex h-8 w-8 items-center justify-center rounded-md text-neutral-700 transition-colors hover:bg-black/[0.05] disabled:opacity-35 disabled:hover:bg-transparent dark:text-neutral-300 dark:hover:bg-white/[0.07]"
+            >
+              <Copy size={15} />
+            </button>
+            <button
+              type="button"
+              disabled={!hasClipboard}
+              onClick={onPaste}
+              title="Paste (Ctrl+V)"
+              className="flex h-8 w-8 items-center justify-center rounded-md text-neutral-700 transition-colors hover:bg-black/[0.05] disabled:opacity-35 disabled:hover:bg-transparent dark:text-neutral-300 dark:hover:bg-white/[0.07]"
+            >
+              <ClipboardPaste size={15} />
+            </button>
+            <button
+              type="button"
+              disabled={selectedCount !== 1}
+              onClick={onRename}
+              title="Rename (F2)"
+              className="flex h-8 w-8 items-center justify-center rounded-md text-neutral-700 transition-colors hover:bg-black/[0.05] disabled:opacity-35 disabled:hover:bg-transparent dark:text-neutral-300 dark:hover:bg-white/[0.07]"
+            >
+              <Pencil size={15} />
+            </button>
+            <button
+              type="button"
+              disabled={selectedCount === 0}
+              onClick={onDelete}
+              title="Delete (Del)"
+              className="flex h-8 w-8 items-center justify-center rounded-md text-neutral-700 transition-colors hover:bg-black/[0.05] disabled:opacity-35 disabled:hover:bg-transparent dark:text-neutral-300 dark:hover:bg-white/[0.07]"
+            >
+              <Trash2 size={15} />
+            </button>
+
+            <div className="mx-1 h-5 w-px bg-neutral-300/80 dark:bg-neutral-700" />
+
+            <select
+              aria-label="Sort by"
+              value={sortField}
+              onChange={(e) => onChangeSort(e.target.value as SortField)}
+              title={`Sort by (${sortDirection.toUpperCase()})`}
+              className="h-8 rounded-md bg-transparent px-2 text-xs text-neutral-700 outline-none hover:bg-black/[0.05] dark:text-neutral-200 dark:hover:bg-white/[0.07]"
+            >
+              <option value="name">Sort: Name</option>
+              <option value="modified">Sort: Date modified</option>
+              <option value="type">Sort: Type</option>
+              <option value="size">Sort: Size</option>
+            </select>
+
+            <button
+              type="button"
+              onClick={() =>
+                onChangeViewMode(viewMode === "list" ? "grid" : "list")
+              }
+              title="Switch view (List / Icons)"
+              className="flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs text-neutral-700 transition-colors hover:bg-black/[0.05] dark:text-neutral-200 dark:hover:bg-white/[0.07]"
+            >
+              {viewMode === "list" ? <List size={15} /> : <LayoutGrid size={15} />}
+              <span>View</span>
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={onToggleFolderSizes}
+              title={showFolderSizes ? "Hide folder sizes" : "Calculate folder sizes"}
+              className={`flex h-8 w-8 items-center justify-center rounded-md transition-colors hover:bg-black/[0.05] dark:hover:bg-white/[0.07] ${
+                showFolderSizes
+                  ? "text-[var(--win11-accent)]"
+                  : "text-neutral-600 dark:text-neutral-400"
+              }`}
+            >
+              <HardDrive size={15} />
+            </button>
+            <button
+              type="button"
+              onClick={onToggleHidden}
+              title={showHidden ? "Hide hidden files" : "Show hidden files"}
+              className={`flex h-8 w-8 items-center justify-center rounded-md transition-colors hover:bg-black/[0.05] dark:hover:bg-white/[0.07] ${
+                showHidden
+                  ? "text-[var(--win11-accent)]"
+                  : "text-neutral-600 dark:text-neutral-400"
+              }`}
+            >
+              {showHidden ? <Eye size={15} /> : <EyeOff size={15} />}
+            </button>
+            <button
+              type="button"
+              onClick={onTogglePin}
+              title={isPinned ? "Unpin from Favorites" : "Pin to Favorites"}
+              className={`flex h-8 w-8 items-center justify-center rounded-md transition-colors hover:bg-black/[0.05] dark:hover:bg-white/[0.07] ${
+                isPinned
+                  ? "text-amber-500"
+                  : "text-neutral-600 dark:text-neutral-400"
+              }`}
+            >
+              <Star size={15} className={isPinned ? "fill-amber-400" : ""} />
+            </button>
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              title="Settings (Ctrl+,)"
+              className="flex h-8 w-8 items-center justify-center rounded-md text-neutral-600 transition-colors hover:bg-black/[0.05] dark:text-neutral-400 dark:hover:bg-white/[0.07]"
+            >
+              <Settings size={15} />
+            </button>
+          </div>
+        </div>
+
+        {addressError && (
+          <div className="border-t border-red-200 bg-red-50 px-3 py-1 text-xs text-red-700 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300">
+            {addressError}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col border-b border-neutral-200/80 bg-white/95 dark:border-neutral-800 dark:bg-neutral-950/95">
@@ -145,68 +435,7 @@ export function Toolbar({
           </button>
         </div>
 
-        {/* Breadcrumb / Editable Address Bar */}
-        <div
-          onClick={() => {
-            if (!addressEditing) onSetAddressEditing(true);
-          }}
-          className={`flex h-8 min-w-0 flex-1 items-center rounded-lg border px-2 text-sm transition-colors ${
-            addressEditing
-              ? "border-blue-500 bg-white ring-2 ring-blue-500/20 dark:bg-neutral-900"
-              : "cursor-text border-neutral-200 bg-neutral-100/80 hover:bg-neutral-100 dark:border-neutral-800 dark:bg-neutral-900/90 dark:hover:bg-neutral-900"
-          }`}
-        >
-          {addressEditing ? (
-            <form
-              className="flex w-full items-center"
-              onSubmit={(e) => {
-                e.preventDefault();
-                onAddressSubmit(draftPath);
-              }}
-            >
-              <input
-                ref={inputRef}
-                type="text"
-                value={draftPath}
-                onChange={(e) => setDraftPath(e.target.value)}
-                onBlur={() => onSetAddressEditing(false)}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape") {
-                    e.stopPropagation();
-                    setDraftPath(path);
-                    onSetAddressEditing(false);
-                  }
-                }}
-                className="w-full bg-transparent text-xs text-neutral-900 outline-none dark:text-neutral-100"
-                placeholder="Enter a folder path (e.g. C:\Users)"
-              />
-            </form>
-          ) : (
-            <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto">
-              {segments.map((seg, idx) => (
-                <div key={seg.path} className="flex shrink-0 items-center">
-                  {idx > 0 && (
-                    <ChevronRight size={13} className="mx-0.5 text-neutral-400" />
-                  )}
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onNavigate(seg.path);
-                    }}
-                    className={`rounded px-1.5 py-0.5 text-xs transition-colors hover:bg-neutral-200/80 dark:hover:bg-neutral-800 ${
-                      idx === segments.length - 1
-                        ? "font-semibold text-neutral-900 dark:text-neutral-100"
-                        : "text-neutral-600 dark:text-neutral-400"
-                    }`}
-                  >
-                    {seg.label}
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+        {addressBarEl}
 
         {/* Right Controls */}
         <div className="flex items-center gap-1">

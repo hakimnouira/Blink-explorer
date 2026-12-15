@@ -8,6 +8,7 @@ import {
 import type {
   AppSettings,
   DefaultFileManagerStatus,
+  SkinId,
   ThemeMode,
   ViewMode,
 } from "../types/explorer";
@@ -96,6 +97,19 @@ export function SettingsModal({
     { value: "grid", label: "Grid", icon: <LayoutGrid size={14} /> },
   ];
 
+  const skinOptions: { value: SkinId; title: string; desc: string }[] = [
+    {
+      value: "blink",
+      title: "Blink Modern",
+      desc: "Clean, minimal single-toolbar design",
+    },
+    {
+      value: "win11",
+      title: "Windows 11",
+      desc: "Authentic Windows 11 look & command bar",
+    },
+  ];
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
@@ -124,6 +138,35 @@ export function SettingsModal({
           <section className="space-y-2">
             <div className="text-[11px] font-semibold tracking-wider text-neutral-500 uppercase dark:text-neutral-400">
               Appearance
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              {skinOptions.map((opt) => {
+                const active = settings.skin === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => onUpdateSettings({ skin: opt.value })}
+                    className={`flex flex-col items-start rounded-xl border p-3 text-left transition-all ${
+                      active
+                        ? "border-blue-500 bg-blue-500/10 ring-1 ring-blue-500"
+                        : "border-neutral-200 bg-neutral-50/60 hover:bg-neutral-100 dark:border-neutral-800 dark:bg-neutral-950/50 dark:hover:bg-neutral-800/60"
+                    }`}
+                  >
+                    <div className="flex w-full items-center justify-between">
+                      <span className="font-semibold text-neutral-900 dark:text-neutral-100">
+                        {opt.title}
+                      </span>
+                      {active && (
+                        <CheckCircle2 size={14} className="text-blue-500" />
+                      )}
+                    </div>
+                    <span className="mt-1 text-[11px] text-neutral-500 dark:text-neutral-400">
+                      {opt.desc}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
             <div className="flex items-center justify-between rounded-xl border border-neutral-200 bg-neutral-50/60 p-3 dark:border-neutral-800 dark:bg-neutral-950/50">
               <div>

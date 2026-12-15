@@ -1,5 +1,7 @@
 pub mod folder_size;
 pub mod ops;
+#[cfg(test)]
+mod perf_tests;
 
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -224,72 +226,78 @@ pub fn read_directory_entries(
         _ => format!("Cannot open {}: {}", path.display(), err),
     })?;
 
-    let mut entries = Vec::new();
-    let mut skipped_count = 0usize;
-
+    let mut raw_entries = Vec::new();
+    let skipped_count = std::sync::atomic::AtomicUsize::new(0);
     for item in read_dir {
-        let Ok(dir_entry) = item else {
-            skipped_count += 1;
-            continue;
-        };
-
-        let entry_path = dir_entry.path();
-        let name = dir_entry.file_name().to_string_lossy().into_owned();
-
-        // Use symlink_metadata first so broken symlinks never cause crashes.
-        let Ok(sym_meta) = std::fs::symlink_metadata(&entry_path) else {
-            skipped_count += 1;
-            continue;
-        };
-
-        let is_symlink = sym_meta.file_type().is_symlink();
-        let target_meta = if is_symlink {
-            std::fs::metadata(&entry_path).ok()
-        } else {
-            None
-        };
-        let effective_meta = target_meta.as_ref().unwrap_or(&sym_meta);
-
-        let (is_hidden, is_system) = metadata_attributes(&sym_meta, &name);
-        if !show_hidden && (is_hidden || is_system) {
-            continue;
+        match item {
+            Ok(dir_entry) => raw_entries.push(dir_entry),
+            Err(_) => {
+                skipped_count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
         }
-
-        let is_dir = effective_meta.is_dir();
-        let size = if is_dir { 0 } else { effective_meta.len() };
-        let modified_ms = effective_meta
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .and_then(|d| i64::try_from(d.as_millis()).ok());
-
-        let extension = if is_dir {
-            None
-        } else {
-            entry_path
-                .extension()
-                .map(|e| e.to_string_lossy().into_owned())
-                .filter(|e| !e.is_empty())
-        };
-
-        let file_type = friendly_file_type(is_dir, extension.as_deref());
-
-        entries.push(FileEntry {
-            name,
-            path: entry_path.to_string_lossy().into_owned(),
-            is_dir,
-            size,
-            modified_ms,
-            extension,
-            file_type,
-            is_hidden,
-            is_system,
-            is_symlink,
-        });
     }
 
+    let mut entries: Vec<FileEntry> = raw_entries
+        .into_par_iter()
+        .filter_map(|dir_entry| {
+            let entry_path = dir_entry.path();
+            let name = dir_entry.file_name().to_string_lossy().into_owned();
+
+            // Use symlink_metadata first so broken symlinks never cause crashes.
+            let Ok(sym_meta) = std::fs::symlink_metadata(&entry_path) else {
+                skipped_count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                return None;
+            };
+
+            let is_symlink = sym_meta.file_type().is_symlink();
+            let target_meta = if is_symlink {
+                std::fs::metadata(&entry_path).ok()
+            } else {
+                None
+            };
+            let effective_meta = target_meta.as_ref().unwrap_or(&sym_meta);
+
+            let (is_hidden, is_system) = metadata_attributes(&sym_meta, &name);
+            if !show_hidden && (is_hidden || is_system) {
+                return None;
+            }
+
+            let is_dir = effective_meta.is_dir();
+            let size = if is_dir { 0 } else { effective_meta.len() };
+            let modified_ms = effective_meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .and_then(|d| i64::try_from(d.as_millis()).ok());
+
+            let extension = if is_dir {
+                None
+            } else {
+                entry_path
+                    .extension()
+                    .map(|e| e.to_string_lossy().into_owned())
+                    .filter(|e| !e.is_empty())
+            };
+
+            let file_type = friendly_file_type(is_dir, extension.as_deref());
+
+            Some(FileEntry {
+                name,
+                path: entry_path.to_string_lossy().into_owned(),
+                is_dir,
+                size,
+                modified_ms,
+                extension,
+                file_type,
+                is_hidden,
+                is_system,
+                is_symlink,
+            })
+        })
+        .collect();
+
     sort_entries(&mut entries, sort_field, sort_direction);
-    Ok((entries, skipped_count))
+    Ok((entries, skipped_count.into_inner()))
 }
 
 fn expand_env_vars(input: &str) -> String {

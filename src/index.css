@@ -37,3 +37,47 @@ body,
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(128, 128, 128, 0.55);
 }
+
+/* Windows 11 Authentic Skin Tokens */
+:root[data-skin="win11"] {
+  --win11-tabstrip-bg: #e8eef5;
+  --win11-tab-active-bg: #ffffff;
+  --win11-tab-hover-bg: rgba(255, 255, 255, 0.55);
+  --win11-navbar-bg: #ffffff;
+  --win11-cmdbar-bg: #f9f9f9;
+  --win11-sidebar-bg: #f3f3f3;
+  --win11-canvas-bg: #ffffff;
+  --win11-statusbar-bg: #f3f3f3;
+  --win11-pill-bg: #f3f3f3;
+  --win11-border: #e5e5e5;
+  --win11-hover: #f2f2f2;
+  --win11-selected: #cce8ff;
+  --win11-selected-border: #99d1ff;
+  --win11-accent: #0067c0;
+}
+
+:root[data-skin="win11"].dark {
+  --win11-tabstrip-bg: #202020;
+  --win11-tab-active-bg: #2c2c2c;
+  --win11-tab-hover-bg: rgba(255, 255, 255, 0.06);
+  --win11-navbar-bg: #2c2c2c;
+  --win11-cmdbar-bg: #242424;
+  --win11-sidebar-bg: #1f1f1f;
+  --win11-canvas-bg: #191919;
+  --win11-statusbar-bg: #1f1f1f;
+  --win11-pill-bg: #383838;
+  --win11-border: #323232;
+  --win11-hover: #2d2d2d;
+  --win11-selected: #383838;
+  --win11-selected-border: #4cc2ff;
+  --win11-accent: #4cc2ff;
+}
+
+:root[data-skin="win11"] ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+:root[data-skin="win11"] ::-webkit-scrollbar-thumb {
+  background: rgba(128, 128, 128, 0.42);
+}
