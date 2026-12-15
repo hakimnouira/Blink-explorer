@@ -112,6 +112,54 @@ export interface ClipboardState {
   paths: string[];
 }
 
+export interface SearchEntry {
+  name: string;
+  path: string;
+  parentPath: string;
+  isDir: boolean;
+  size: number;
+  modifiedMs: number | null;
+  extension: string | null;
+  fileType: string;
+}
+
+export interface SearchResultItem {
+  entry: SearchEntry;
+  score: number;
+}
+
+export type SearchEvent =
+  | {
+      event: "results";
+      data: {
+        requestId: number;
+        items: SearchResultItem[];
+        indexedCount: number;
+      };
+    }
+  | {
+      event: "done";
+      data: {
+        requestId: number;
+        totalIndexed: number;
+        elapsedMs: number;
+      };
+    };
+
+export interface FolderSizeEvent {
+  requestId: number;
+  path: string;
+  sizeBytes: number;
+  itemCount: number;
+}
+
+export interface TextPreview {
+  content: string;
+  totalBytes: number;
+  truncated: boolean;
+  isBinary: boolean;
+}
+
 export interface TabState {
   id: string;
   path: string;

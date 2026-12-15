@@ -1,3 +1,4 @@
+pub mod folder_size;
 pub mod ops;
 
 use rayon::prelude::*;
@@ -151,7 +152,7 @@ pub fn sort_entries(entries: &mut [FileEntry], field: SortField, direction: Sort
     });
 }
 
-fn friendly_file_type(is_dir: bool, ext: Option<&str>) -> String {
+pub fn friendly_file_type(is_dir: bool, ext: Option<&str>) -> String {
     if is_dir {
         return "Folder".to_string();
     }

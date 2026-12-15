@@ -3,12 +3,14 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { formatBytes, formatDate } from "../lib/format";
 import type { FileEntry, SortDirection, SortField } from "../types/explorer";
-import { FileIcon } from "./FileIcon";
+import { EntryThumbnail } from "./FileIcon";
 
 interface FileListViewProps {
   entries: FileEntry[];
   selectedPaths: string[];
   cutPaths: Set<string>;
+  folderSizes: Record<string, number>;
+  showFolderSizes: boolean;
   sortField: SortField;
   sortDirection: SortDirection;
   onSortChange: (field: SortField) => void;
@@ -24,6 +26,8 @@ export function FileListView({
   entries,
   selectedPaths,
   cutPaths,
+  folderSizes,
+  showFolderSizes,
   sortField,
   sortDirection,
   onSortChange,
@@ -190,7 +194,12 @@ export function FileListView({
                 } ${isCut ? "opacity-45" : entry.isHidden ? "opacity-65" : ""}`}
               >
                 <div className="flex min-w-0 items-center gap-2.5 pr-3">
-                  <FileIcon isDir={entry.isDir} extension={entry.extension} size={17} />
+                  <EntryThumbnail
+                    path={entry.path}
+                    isDir={entry.isDir}
+                    extension={entry.extension}
+                    size={18}
+                  />
                   <span className="truncate">{entry.name}</span>
                 </div>
                 <div className="truncate text-xs text-neutral-500 dark:text-neutral-400">
@@ -200,7 +209,13 @@ export function FileListView({
                   {entry.fileType}
                 </div>
                 <div className="text-right text-xs text-neutral-500 tabular-nums dark:text-neutral-400">
-                  {entry.isDir ? "—" : formatBytes(entry.size)}
+                  {entry.isDir
+                    ? showFolderSizes
+                      ? folderSizes[entry.path] !== undefined
+                        ? formatBytes(folderSizes[entry.path])
+                        : "..."
+                      : "—"
+                    : formatBytes(entry.size)}
                 </div>
               </div>
             );

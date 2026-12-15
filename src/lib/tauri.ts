@@ -1,14 +1,17 @@
-import { Channel, invoke } from "@tauri-apps/api/core";
+import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   ConflictResolution,
   DirListingEvent,
   DriveInfo,
+  FolderSizeEvent,
   FsChangedPayload,
   ItemProperties,
   QuickAccessItem,
+  SearchEvent,
   SortDirection,
   SortField,
+  TextPreview,
   TransferConflictPayload,
   TransferOperation,
   TransferProgressPayload,
@@ -128,4 +131,55 @@ export async function listenTransferConflict(
   return listen<TransferConflictPayload>("transfer-conflict", (event) => {
     handler(event.payload);
   });
+}
+
+export async function searchFiles(
+  root: string,
+  query: string,
+  limit: number,
+  requestId: number,
+  onEvent: (event: SearchEvent) => void,
+): Promise<void> {
+  const channel = new Channel<SearchEvent>();
+  channel.onmessage = onEvent;
+  await invoke("search_files", {
+    root,
+    query,
+    limit,
+    requestId,
+    onEvent: channel,
+  });
+}
+
+export async function calculateFolderSizes(
+  paths: string[],
+  requestId: number,
+  onEvent: (event: FolderSizeEvent) => void,
+): Promise<void> {
+  const channel = new Channel<FolderSizeEvent>();
+  channel.onmessage = onEvent;
+  await invoke("calculate_folder_sizes", {
+    paths,
+    requestId,
+    onEvent: channel,
+  });
+}
+
+export async function cancelFolderSizes(): Promise<void> {
+  await invoke("cancel_folder_sizes");
+}
+
+export async function readTextPreview(
+  path: string,
+  maxBytes?: number,
+): Promise<TextPreview> {
+  return invoke<TextPreview>("read_text_preview", { path, maxBytes });
+}
+
+export function getThumbnailUrl(path: string): string {
+  return convertFileSrc(path, "blinkthumb");
+}
+
+export function getMediaUrl(path: string): string {
+  return convertFileSrc(path, "blinkmedia");
 }

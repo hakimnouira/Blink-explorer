@@ -1,10 +1,15 @@
+use crate::fs::folder_size::{self, FolderSizeEvent, FolderSizeManager};
 use crate::fs::ops::{
-    self, ConflictResolution, ItemProperties, TransferManager, TransferOperation,
+    self, ConflictResolution, ItemProperties, TextPreview, TransferManager, TransferOperation,
 };
 use crate::fs::{self, DirListingEvent, SortDirection, SortField};
+use crate::search::{self, SearchEvent, SearchIndexState};
 use crate::watcher::WatcherManager;
 use crate::windows_shell::{self, DriveInfo, QuickAccessItem};
+use rayon::prelude::*;
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
+use std::time::Instant;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, State};
 
@@ -156,4 +161,110 @@ pub fn resolve_transfer_conflict(
 #[tauri::command]
 pub fn cancel_transfer(state: State<'_, TransferManager>, job_id: String) {
     state.cancel_transfer(&job_id);
+}
+
+#[tauri::command]
+pub async fn search_files(
+    root: String,
+    query: String,
+    limit: Option<usize>,
+    request_id: u64,
+    state: State<'_, SearchIndexState>,
+    on_event: Channel<SearchEvent>,
+) -> Result<(), String> {
+    let target_root = PathBuf::from(&root);
+    let max_results = limit.unwrap_or(100);
+    let entries = tokio::task::spawn_blocking({
+        let state_ref = state.inner();
+        let entries = state_ref.get_or_index(&target_root);
+        move || entries
+    })
+    .await
+    .map_err(|e| format!("Search index task failed: {e}"))?;
+
+    let indexed_count = entries.len();
+    let start = Instant::now();
+    let results = tokio::task::spawn_blocking(move || search::fuzzy_rank(&entries, &query, max_results))
+        .await
+        .map_err(|e| format!("Search ranking task failed: {e}"))?;
+    let elapsed_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(0);
+
+    let _ = on_event.send(SearchEvent::Results {
+        request_id,
+        items: results,
+        indexed_count,
+    });
+    let _ = on_event.send(SearchEvent::Done {
+        request_id,
+        total_indexed: indexed_count,
+        elapsed_ms,
+    });
+
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn calculate_folder_sizes(
+    paths: Vec<String>,
+    request_id: u64,
+    state: State<'_, FolderSizeManager>,
+    on_event: Channel<FolderSizeEvent>,
+) -> Result<(), String> {
+    state.active_request_id.store(request_id, Ordering::Relaxed);
+    let active_id = std::sync::Arc::clone(&state.active_request_id);
+    let cache = std::sync::Arc::clone(&state.cache);
+
+    tokio::task::spawn_blocking(move || {
+        paths.par_iter().for_each(|path_str| {
+            if active_id.load(Ordering::Relaxed) != request_id {
+                return;
+            }
+            if let Ok(guard) = cache.lock() {
+                if let Some(&(size_bytes, item_count)) = guard.get(path_str) {
+                    let _ = on_event.send(FolderSizeEvent {
+                        request_id,
+                        path: path_str.clone(),
+                        size_bytes,
+                        item_count,
+                    });
+                    return;
+                }
+            }
+
+            if let Some((size_bytes, item_count)) =
+                folder_size::calculate_dir_size(PathBuf::from(path_str).as_path(), &active_id, request_id)
+            {
+                if let Ok(mut guard) = cache.lock() {
+                    guard.insert(path_str.clone(), (size_bytes, item_count));
+                }
+                let _ = on_event.send(FolderSizeEvent {
+                    request_id,
+                    path: path_str.clone(),
+                    size_bytes,
+                    item_count,
+                });
+            }
+        });
+    })
+    .await
+    .map_err(|e| format!("Folder size calculation failed: {e}"))?;
+
+    Ok(())
+}
+
+#[tauri::command]
+pub fn cancel_folder_sizes(state: State<'_, FolderSizeManager>) {
+    state.cancel();
+}
+
+#[tauri::command]
+pub async fn read_text_preview(
+    path: String,
+    max_bytes: Option<usize>,
+) -> Result<TextPreview, String> {
+    let target = PathBuf::from(path);
+    let cap = max_bytes.unwrap_or(262_144);
+    tokio::task::spawn_blocking(move || ops::read_text_preview(&target, cap))
+        .await
+        .map_err(|e| format!("Preview task failed: {e}"))?
 }

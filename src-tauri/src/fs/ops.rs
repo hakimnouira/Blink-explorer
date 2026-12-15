@@ -249,6 +249,50 @@ pub fn get_item_properties(path: &Path) -> Result<ItemProperties, String> {
     })
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TextPreview {
+    pub content: String,
+    pub total_bytes: u64,
+    pub truncated: bool,
+    pub is_binary: bool,
+}
+
+pub fn read_text_preview(path: &Path, max_bytes: usize) -> Result<TextPreview, String> {
+    let meta = fs::metadata(path).map_err(|e| format!("Cannot access {}: {e}", path.display()))?;
+    if meta.is_dir() {
+        return Err("Cannot preview a folder as text".to_string());
+    }
+    let total_bytes = meta.len();
+    let mut file = File::open(path).map_err(|e| format!("Cannot open {}: {e}", path.display()))?;
+    let to_read = usize::try_from(total_bytes)
+        .unwrap_or(max_bytes)
+        .min(max_bytes);
+    let mut buf = vec![0u8; to_read];
+    let n = file
+        .read(&mut buf)
+        .map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
+    buf.truncate(n);
+
+    let check_len = n.min(4096);
+    let is_binary = buf[..check_len].contains(&0);
+    if is_binary {
+        return Ok(TextPreview {
+            content: String::new(),
+            total_bytes,
+            truncated: total_bytes > n as u64,
+            is_binary: true,
+        });
+    }
+
+    Ok(TextPreview {
+        content: String::from_utf8_lossy(&buf).into_owned(),
+        total_bytes,
+        truncated: total_bytes > n as u64,
+        is_binary: false,
+    })
+}
+
 pub fn generate_unique_path(dest: &Path) -> PathBuf {
     if !dest.exists() {
         return dest.to_path_buf();

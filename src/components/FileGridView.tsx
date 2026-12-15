@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import type { FileEntry } from "../types/explorer";
-import { FileIcon } from "./FileIcon";
+import { EntryThumbnail } from "./FileIcon";
 
 interface FileGridViewProps {
   entries: FileEntry[];
@@ -169,7 +169,12 @@ export function FileGridView({
                           : "text-neutral-800 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-900"
                     } ${isCut ? "opacity-45" : entry.isHidden ? "opacity-65" : ""}`}
                   >
-                    <FileIcon isDir={entry.isDir} extension={entry.extension} size={36} />
+                    <EntryThumbnail
+                      path={entry.path}
+                      isDir={entry.isDir}
+                      extension={entry.extension}
+                      size={44}
+                    />
                     <span className="line-clamp-2 w-full text-xs leading-tight break-words">
                       {entry.name}
                     </span>

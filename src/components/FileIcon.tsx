@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   File,
   FileArchive,
@@ -10,6 +11,7 @@ import {
   Folder,
   AppWindow,
 } from "lucide-react";
+import { getThumbnailUrl } from "../lib/tauri";
 
 interface FileIconProps {
   isDir: boolean;
@@ -47,6 +49,43 @@ const CODE_EXTS = new Set([
 const SHEET_EXTS = new Set(["csv", "xls", "xlsx"]);
 const DOC_EXTS = new Set(["txt", "md", "markdown", "log", "pdf", "doc", "docx", "rtf"]);
 const EXEC_EXTS = new Set(["exe", "msi", "bat", "cmd"]);
+
+const THUMB_EXTS = new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "ico"]);
+
+interface EntryThumbnailProps {
+  path: string;
+  isDir: boolean;
+  extension: string | null;
+  size: number;
+  className?: string;
+}
+
+export function EntryThumbnail({
+  path,
+  isDir,
+  extension,
+  size,
+  className = "",
+}: EntryThumbnailProps) {
+  const [failed, setFailed] = useState(false);
+  const ext = extension?.toLowerCase() ?? "";
+
+  if (isDir || failed || !THUMB_EXTS.has(ext)) {
+    return <FileIcon isDir={isDir} extension={extension} size={size} className={className} />;
+  }
+
+  return (
+    <img
+      src={getThumbnailUrl(path)}
+      alt=""
+      loading="lazy"
+      decoding="async"
+      onError={() => setFailed(true)}
+      style={{ width: size, height: size }}
+      className={`shrink-0 rounded object-cover ${className}`}
+    />
+  );
+}
 
 export function FileIcon({ isDir, extension, size = 18, className = "" }: FileIconProps) {
   if (isDir) {

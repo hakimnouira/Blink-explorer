@@ -7,6 +7,8 @@ import { FileGridView } from "./components/FileGridView";
 import { FileListView } from "./components/FileListView";
 import { NamePromptModal } from "./components/NamePromptModal";
 import { PropertiesModal } from "./components/PropertiesModal";
+import { QuickPreviewModal } from "./components/QuickPreviewModal";
+import { SearchModal } from "./components/SearchModal";
 import { Sidebar } from "./components/Sidebar";
 import { StatusBar } from "./components/StatusBar";
 import { TabBar } from "./components/TabBar";
@@ -14,6 +16,8 @@ import { Toolbar } from "./components/Toolbar";
 import { TransferQueuePanel } from "./components/TransferQueuePanel";
 import { getFolderTitle } from "./lib/format";
 import {
+  calculateFolderSizes,
+  cancelFolderSizes,
   cancelTransfer,
   createFolder,
   getDrives,
@@ -43,6 +47,7 @@ import type {
   ItemProperties,
   PinnedFavorite,
   QuickAccessItem,
+  SearchEntry,
   SortDirection,
   SortField,
   TabState,
@@ -52,6 +57,7 @@ import type {
 } from "./types/explorer";
 
 const FAVORITES_STORAGE_KEY = "blink_explorer_favorites_v1";
+const FOLDER_SIZES_STORAGE_KEY = "blink_explorer_folder_sizes_v1";
 
 function loadFavorites(): PinnedFavorite[] {
   try {
@@ -125,6 +131,19 @@ export default function App() {
   const [transferJobs, setTransferJobs] = useState<TransferProgressPayload[]>([]);
   const [conflictQueue, setConflictQueue] = useState<TransferConflictPayload[]>([]);
 
+  // Phase 3 state
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [previewEntry, setPreviewEntry] = useState<FileEntry | null>(null);
+  const [showFolderSizes, setShowFolderSizes] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(FOLDER_SIZES_STORAGE_KEY) === "true";
+    } catch {
+      return false;
+    }
+  });
+  const [folderSizes, setFolderSizes] = useState<Record<string, number>>({});
+  const folderSizeReqRef = useRef(0);
+
   const requestCounterRef = useRef(0);
   const activeRequestByTabRef = useRef<Record<string, number>>({});
   const homePathRef = useRef<string>("C:\\");
@@ -146,6 +165,14 @@ export default function App() {
       // Ignore storage quota errors
     }
   }, [favorites]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(FOLDER_SIZES_STORAGE_KEY, String(showFolderSizes));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [showFolderSizes]);
 
   const loadTabDirectory = useCallback(
     (
@@ -250,6 +277,28 @@ export default function App() {
     };
   }, [loadTabDirectory]);
 
+  // Background folder size calculation when enabled
+  useEffect(() => {
+    if (!activeTab || !showFolderSizes || activeTab.loading) {
+      if (!showFolderSizes) {
+        cancelFolderSizes().catch(() => {});
+        setFolderSizes({});
+      }
+      return;
+    }
+    const dirPaths = activeTab.entries.filter((e) => e.isDir).map((e) => e.path);
+    if (dirPaths.length === 0) return;
+
+    const reqId = ++folderSizeReqRef.current;
+    calculateFolderSizes(dirPaths, reqId, (evt) => {
+      if (folderSizeReqRef.current !== reqId) return;
+      setFolderSizes((prev) => ({ ...prev, [evt.path]: evt.sizeBytes }));
+    }).catch(() => {});
+
+    return () => {
+      cancelFolderSizes().catch(() => {});
+    };
+  }, [activeTab?.id, activeTab?.path, activeTab?.loading, activeTab?.entries, showFolderSizes]);
   // Watch active tab directory
   useEffect(() => {
     if (!activeTab) return;
@@ -719,6 +768,11 @@ export default function App() {
       const isInputFocused =
         target?.tagName === "INPUT" || target?.tagName === "TEXTAREA";
 
+      if (e.ctrlKey && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
+        return;
+      }
       if (e.ctrlKey && e.key.toLowerCase() === "t") {
         e.preventDefault();
         handleOpenInNewTab(activeTab.path);
@@ -757,12 +811,37 @@ export default function App() {
 
       if (
         isInputFocused ||
+        searchOpen ||
         nameModal !== null ||
         permDeletePaths !== null ||
         propertiesState.open ||
         conflictQueue.length > 0
       ) {
         return;
+      }
+
+      if (e.key === "Escape" && previewEntry) {
+        e.preventDefault();
+        setPreviewEntry(null);
+        return;
+      }
+
+      if (e.code === "Space") {
+        if (previewEntry) {
+          e.preventDefault();
+          setPreviewEntry(null);
+          return;
+        }
+        if (activeTab.selectedPaths.length === 1) {
+          const entry = activeTab.entries.find(
+            (x) => x.path === activeTab.selectedPaths[0],
+          );
+          if (entry) {
+            e.preventDefault();
+            setPreviewEntry(entry);
+            return;
+          }
+        }
       }
 
       if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "n") {
@@ -863,6 +942,9 @@ export default function App() {
             ? 0
             : Math.max(0, Math.min(activeTab.entries.length - 1, curIdx + delta));
         const nextEntry = activeTab.entries[nextIdx];
+        if (previewEntry) {
+          setPreviewEntry(nextEntry);
+        }
         setTabs((prev) =>
           prev.map((t) =>
             t.id === activeTab.id
@@ -895,7 +977,9 @@ export default function App() {
     handleUp,
     nameModal,
     permDeletePaths,
+    previewEntry,
     propertiesState.open,
+    searchOpen,
   ]);
 
   const selectedEntries = useMemo(() => {
@@ -942,6 +1026,7 @@ export default function App() {
         loading={activeTab.loading}
         isPinned={isCurrentPinned}
         showHidden={showHidden}
+        showFolderSizes={showFolderSizes}
         hasClipboard={Boolean(clipboard && clipboard.paths.length > 0)}
         viewMode={activeTab.viewMode}
         sortField={activeTab.sortField}
@@ -959,6 +1044,8 @@ export default function App() {
           setNameModal({ mode: "newFolder", parentDir: activeTab.path })
         }
         onPaste={() => void handlePasteInto(activeTab.path)}
+        onOpenSearch={() => setSearchOpen(true)}
+        onToggleFolderSizes={() => setShowFolderSizes((prev) => !prev)}
         onTogglePin={handleTogglePin}
         onToggleHidden={handleToggleHidden}
         onChangeViewMode={(mode) =>
@@ -1010,6 +1097,8 @@ export default function App() {
               entries={activeTab.entries}
               selectedPaths={activeTab.selectedPaths}
               cutPaths={cutPathsSet}
+              folderSizes={folderSizes}
+              showFolderSizes={showFolderSizes}
               sortField={activeTab.sortField}
               sortDirection={activeTab.sortDirection}
               onSortChange={handleSortChange}
@@ -1179,6 +1268,38 @@ export default function App() {
           setTransferJobs((prev) => prev.filter((j) => j.jobId !== jobId));
         }}
       />
+
+      {searchOpen && (
+        <SearchModal
+          currentFolder={activeTab.path}
+          currentDriveRoot={
+            /^[A-Za-z]:/.test(activeTab.path)
+              ? `${activeTab.path.slice(0, 2)}\\`
+              : activeTab.path
+          }
+          onClose={() => setSearchOpen(false)}
+          onSelectResult={(entry: SearchEntry) => {
+            if (entry.isDir) {
+              navigateTab(activeTab.id, entry.path, true);
+            } else {
+              navigateTab(activeTab.id, entry.parentPath, true);
+              openWithDefaultApp(entry.path).catch(() => {});
+            }
+          }}
+        />
+      )}
+
+      {previewEntry && (
+        <QuickPreviewModal
+          entry={previewEntry}
+          onOpenExternal={(p) => {
+            openWithDefaultApp(p).catch((err: unknown) => {
+              setAddressError(err instanceof Error ? err.message : String(err));
+            });
+          }}
+          onClose={() => setPreviewEntry(null)}
+        />
+      )}
     </div>
   );
 }

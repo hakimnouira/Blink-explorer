@@ -8,9 +8,11 @@ import {
   Eye,
   EyeOff,
   FolderPlus,
+  HardDrive,
   LayoutGrid,
   List,
   RefreshCw,
+  Search,
   Star,
 } from "lucide-react";
 import { parseBreadcrumbs } from "../lib/format";
@@ -24,6 +26,7 @@ interface ToolbarProps {
   loading: boolean;
   isPinned: boolean;
   showHidden: boolean;
+  showFolderSizes: boolean;
   hasClipboard: boolean;
   viewMode: ViewMode;
   sortField: SortField;
@@ -39,6 +42,8 @@ interface ToolbarProps {
   onAddressSubmit: (rawPath: string) => void;
   onNewFolder: () => void;
   onPaste: () => void;
+  onOpenSearch: () => void;
+  onToggleFolderSizes: () => void;
   onTogglePin: () => void;
   onToggleHidden: () => void;
   onChangeViewMode: (mode: ViewMode) => void;
@@ -53,6 +58,7 @@ export function Toolbar({
   loading,
   isPinned,
   showHidden,
+  showFolderSizes,
   hasClipboard,
   viewMode,
   sortField,
@@ -68,6 +74,8 @@ export function Toolbar({
   onAddressSubmit,
   onNewFolder,
   onPaste,
+  onOpenSearch,
+  onToggleFolderSizes,
   onTogglePin,
   onToggleHidden,
   onChangeViewMode,
@@ -201,6 +209,19 @@ export function Toolbar({
         <div className="flex items-center gap-1">
           <button
             type="button"
+            onClick={onOpenSearch}
+            title="Instant search (Ctrl+K)"
+            className="flex h-8 items-center gap-1.5 rounded-md border border-neutral-200 bg-neutral-50 px-2.5 text-xs text-neutral-600 transition-colors hover:bg-neutral-100 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-800"
+          >
+            <Search size={14} />
+            <span className="hidden sm:inline">Search</span>
+            <kbd className="hidden rounded bg-neutral-200/80 px-1 py-0.5 text-[10px] text-neutral-500 md:inline dark:bg-neutral-800 dark:text-neutral-400">
+              Ctrl+K
+            </kbd>
+          </button>
+
+          <button
+            type="button"
             onClick={onNewFolder}
             title="New folder (Ctrl+Shift+N)"
             className="flex h-8 w-8 items-center justify-center rounded-md text-neutral-600 transition-colors hover:bg-neutral-100 dark:text-neutral-400 dark:hover:bg-neutral-800"
@@ -219,6 +240,19 @@ export function Toolbar({
               <span>Paste</span>
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={onToggleFolderSizes}
+            title={showFolderSizes ? "Hide folder sizes" : "Calculate folder sizes"}
+            className={`flex h-8 w-8 items-center justify-center rounded-md transition-colors hover:bg-neutral-100 dark:hover:bg-neutral-800 ${
+              showFolderSizes
+                ? "bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400"
+                : "text-neutral-600 dark:text-neutral-400"
+            }`}
+          >
+            <HardDrive size={15} />
+          </button>
 
           <button
             type="button"
