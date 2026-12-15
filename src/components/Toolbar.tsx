@@ -13,6 +13,7 @@ import {
   List,
   RefreshCw,
   Search,
+  Settings,
   Star,
 } from "lucide-react";
 import { parseBreadcrumbs } from "../lib/format";
@@ -43,6 +44,7 @@ interface ToolbarProps {
   onNewFolder: () => void;
   onPaste: () => void;
   onOpenSearch: () => void;
+  onOpenSettings: () => void;
   onToggleFolderSizes: () => void;
   onTogglePin: () => void;
   onToggleHidden: () => void;
@@ -75,6 +77,7 @@ export function Toolbar({
   onNewFolder,
   onPaste,
   onOpenSearch,
+  onOpenSettings,
   onToggleFolderSizes,
   onTogglePin,
   onToggleHidden,
@@ -319,6 +322,15 @@ export function Toolbar({
               <LayoutGrid size={15} />
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            title="Settings (Ctrl+,)"
+            className="flex h-8 w-8 items-center justify-center rounded-md text-neutral-600 transition-colors hover:bg-neutral-100 dark:text-neutral-400 dark:hover:bg-neutral-800"
+          >
+            <Settings size={16} />
+          </button>
         </div>
       </div>
 

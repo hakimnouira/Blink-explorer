@@ -2,6 +2,7 @@ import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   ConflictResolution,
+  DefaultFileManagerStatus,
   DirListingEvent,
   DriveInfo,
   FolderSizeEvent,
@@ -182,4 +183,20 @@ export function getThumbnailUrl(path: string): string {
 
 export function getMediaUrl(path: string): string {
   return convertFileSrc(path, "blinkmedia");
+}
+
+export async function getStartupPath(): Promise<string | null> {
+  return invoke<string | null>("get_startup_path");
+}
+
+export async function getDefaultFileManagerStatus(): Promise<DefaultFileManagerStatus> {
+  return invoke<DefaultFileManagerStatus>("get_default_file_manager_status");
+}
+
+export async function setAsDefaultFileManager(): Promise<DefaultFileManagerStatus> {
+  return invoke<DefaultFileManagerStatus>("set_as_default_file_manager");
+}
+
+export async function restoreWindowsExplorer(): Promise<DefaultFileManagerStatus> {
+  return invoke<DefaultFileManagerStatus>("restore_windows_explorer");
 }

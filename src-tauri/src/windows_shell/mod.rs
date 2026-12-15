@@ -22,6 +22,24 @@ pub struct QuickAccessItem {
     pub icon: String,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DefaultFileManagerStatus {
+    pub is_default: bool,
+    pub executable_path: String,
+    pub registered_command: Option<String>,
+}
+
+pub fn format_handler_command(exe_path: &str) -> String {
+    format!("\"{exe_path}\" \"%1\"")
+}
+
+pub fn command_matches_exe(registered: &str, exe_path: &str) -> bool {
+    let reg_lower = registered.trim().to_ascii_lowercase();
+    let exe_lower = exe_path.trim().to_ascii_lowercase();
+    !exe_lower.is_empty() && reg_lower.contains(&exe_lower)
+}
+
 #[cfg(windows)]
 mod win {
     use super::{DriveInfo, QuickAccessItem};
@@ -238,6 +256,82 @@ mod win {
 
         Ok(())
     }
+
+    const SUBKEYS: [&str; 2] = [
+        r"Software\Classes\Directory\shell\open",
+        r"Software\Classes\Folder\shell\open",
+    ];
+
+    fn current_exe_str() -> String {
+        std::env::current_exe()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    }
+
+    pub fn get_default_file_manager_status() -> super::DefaultFileManagerStatus {
+        use winreg::enums::HKEY_CURRENT_USER;
+        use winreg::RegKey;
+
+        let exe = current_exe_str();
+        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+        let cmd_key = format!(r"{}\command", SUBKEYS[0]);
+        let registered: Option<String> = hkcu
+            .open_subkey(&cmd_key)
+            .ok()
+            .and_then(|k| k.get_value::<String, _>("").ok());
+
+        let is_default = registered
+            .as_deref()
+            .is_some_and(|reg| super::command_matches_exe(reg, &exe));
+
+        super::DefaultFileManagerStatus {
+            is_default,
+            executable_path: exe,
+            registered_command: registered,
+        }
+    }
+
+    pub fn set_as_default_file_manager() -> Result<super::DefaultFileManagerStatus, String> {
+        use winreg::enums::HKEY_CURRENT_USER;
+        use winreg::RegKey;
+
+        let exe = current_exe_str();
+        if exe.is_empty() {
+            return Err("Could not determine current executable path".to_string());
+        }
+        let command = super::format_handler_command(&exe);
+        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+
+        for base in SUBKEYS {
+            let cmd_path = format!(r"{base}\command");
+            let (key, _) = hkcu
+                .create_subkey(&cmd_path)
+                .map_err(|e| format!("Failed to write HKCU\\{cmd_path}: {e}"))?;
+            key.set_value("", &command)
+                .map_err(|e| format!("Failed to set default command: {e}"))?;
+            key.set_value("DelegateExecute", &"")
+                .map_err(|e| format!("Failed to set DelegateExecute: {e}"))?;
+        }
+
+        Ok(get_default_file_manager_status())
+    }
+
+    pub fn restore_windows_explorer() -> Result<super::DefaultFileManagerStatus, String> {
+        use std::io::ErrorKind;
+        use winreg::enums::HKEY_CURRENT_USER;
+        use winreg::RegKey;
+
+        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+        for base in SUBKEYS {
+            if let Err(err) = hkcu.delete_subkey_all(base) {
+                if err.kind() != ErrorKind::NotFound {
+                    return Err(format!("Failed to remove HKCU\\{base}: {err}"));
+                }
+            }
+        }
+
+        Ok(get_default_file_manager_status())
+    }
 }
 
 pub fn get_drives() -> Vec<DriveInfo> {
@@ -285,5 +379,57 @@ pub fn open_in_windows_explorer(path: &str) -> Result<(), String> {
     {
         let _ = path;
         Err("Opening Windows Explorer is only supported on Windows".to_string())
+    }
+}
+
+pub fn get_default_file_manager_status() -> DefaultFileManagerStatus {
+    #[cfg(windows)]
+    {
+        win::get_default_file_manager_status()
+    }
+    #[cfg(not(windows))]
+    {
+        DefaultFileManagerStatus {
+            is_default: false,
+            executable_path: String::new(),
+            registered_command: None,
+        }
+    }
+}
+
+pub fn set_as_default_file_manager() -> Result<DefaultFileManagerStatus, String> {
+    #[cfg(windows)]
+    {
+        win::set_as_default_file_manager()
+    }
+    #[cfg(not(windows))]
+    {
+        Err("Default file manager registration is only supported on Windows".to_string())
+    }
+}
+
+pub fn restore_windows_explorer() -> Result<DefaultFileManagerStatus, String> {
+    #[cfg(windows)]
+    {
+        win::restore_windows_explorer()
+    }
+    #[cfg(not(windows))]
+    {
+        Err("Default file manager restoration is only supported on Windows".to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_format_and_match_handler_command() {
+        let exe = r"C:\Program Files\Blink Explorer\blink-explorer.exe";
+        let cmd = format_handler_command(exe);
+        assert_eq!(cmd, "\"C:\\Program Files\\Blink Explorer\\blink-explorer.exe\" \"%1\"");
+        assert!(command_matches_exe(&cmd, exe));
+        assert!(command_matches_exe(&cmd.to_ascii_lowercase(), exe));
+        assert!(!command_matches_exe(r#""C:\Windows\explorer.exe" "%1""#, exe));
     }
 }

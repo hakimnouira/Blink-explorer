@@ -202,6 +202,10 @@ pub fn run() {
             commands::calculate_folder_sizes,
             commands::cancel_folder_sizes,
             commands::read_text_preview,
+            commands::get_startup_path,
+            commands::get_default_file_manager_status,
+            commands::set_as_default_file_manager,
+            commands::restore_windows_explorer,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Blink Explorer");

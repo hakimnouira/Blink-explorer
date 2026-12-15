@@ -160,6 +160,21 @@ export interface TextPreview {
   isBinary: boolean;
 }
 
+export type ThemeMode = "system" | "light" | "dark";
+
+export interface AppSettings {
+  theme: ThemeMode;
+  defaultView: ViewMode;
+  showHidden: boolean;
+  showFolderSizes: boolean;
+}
+
+export interface DefaultFileManagerStatus {
+  isDefault: boolean;
+  executablePath: string;
+  registeredCommand: string | null;
+}
+
 export interface TabState {
   id: string;
   path: string;

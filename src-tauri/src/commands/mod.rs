@@ -5,7 +5,7 @@ use crate::fs::ops::{
 use crate::fs::{self, DirListingEvent, SortDirection, SortField};
 use crate::search::{self, SearchEvent, SearchIndexState};
 use crate::watcher::WatcherManager;
-use crate::windows_shell::{self, DriveInfo, QuickAccessItem};
+use crate::windows_shell::{self, DefaultFileManagerStatus, DriveInfo, QuickAccessItem};
 use rayon::prelude::*;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
@@ -267,4 +267,25 @@ pub async fn read_text_preview(
     tokio::task::spawn_blocking(move || ops::read_text_preview(&target, cap))
         .await
         .map_err(|e| format!("Preview task failed: {e}"))?
+}
+
+#[tauri::command]
+pub fn get_startup_path() -> Option<String> {
+    let arg = std::env::args().nth(1)?;
+    fs::resolve_path(&arg).ok()
+}
+
+#[tauri::command]
+pub fn get_default_file_manager_status() -> DefaultFileManagerStatus {
+    windows_shell::get_default_file_manager_status()
+}
+
+#[tauri::command]
+pub fn set_as_default_file_manager() -> Result<DefaultFileManagerStatus, String> {
+    windows_shell::set_as_default_file_manager()
+}
+
+#[tauri::command]
+pub fn restore_windows_explorer() -> Result<DefaultFileManagerStatus, String> {
+    windows_shell::restore_windows_explorer()
 }

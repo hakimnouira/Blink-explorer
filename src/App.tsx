@@ -9,6 +9,7 @@ import { NamePromptModal } from "./components/NamePromptModal";
 import { PropertiesModal } from "./components/PropertiesModal";
 import { QuickPreviewModal } from "./components/QuickPreviewModal";
 import { SearchModal } from "./components/SearchModal";
+import { SettingsModal } from "./components/SettingsModal";
 import { Sidebar } from "./components/Sidebar";
 import { StatusBar } from "./components/StatusBar";
 import { TabBar } from "./components/TabBar";
@@ -24,6 +25,7 @@ import {
   getItemProperties,
   getParentPath,
   getQuickAccess,
+  getStartupPath,
   listDirectory,
   listenFsChanged,
   listenTransferConflict,
@@ -40,6 +42,7 @@ import {
   watchDirectory,
 } from "./lib/tauri";
 import type {
+  AppSettings,
   ClipboardState,
   ConflictResolution,
   DriveInfo,
@@ -57,7 +60,24 @@ import type {
 } from "./types/explorer";
 
 const FAVORITES_STORAGE_KEY = "blink_explorer_favorites_v1";
-const FOLDER_SIZES_STORAGE_KEY = "blink_explorer_folder_sizes_v1";
+const SETTINGS_STORAGE_KEY = "blink_explorer_settings_v1";
+
+const DEFAULT_SETTINGS: AppSettings = {
+  theme: "system",
+  defaultView: "list",
+  showHidden: false,
+  showFolderSizes: false,
+};
+
+function loadSettings(): AppSettings {
+  try {
+    const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
+    if (!raw) return DEFAULT_SETTINGS;
+    return { ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<AppSettings>) };
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
 
 function loadFavorites(): PinnedFavorite[] {
   try {
@@ -104,7 +124,9 @@ export default function App() {
   const [quickAccess, setQuickAccess] = useState<QuickAccessItem[]>([]);
   const [drives, setDrives] = useState<DriveInfo[]>([]);
   const [favorites, setFavorites] = useState<PinnedFavorite[]>(loadFavorites);
-  const [showHidden, setShowHidden] = useState(false);
+  const [settings, setSettings] = useState<AppSettings>(loadSettings);
+  const showHidden = settings.showHidden;
+  const showFolderSizes = settings.showFolderSizes;
   const [addressEditing, setAddressEditing] = useState(false);
   const [addressError, setAddressError] = useState<string | null>(null);
   const [canGoUp, setCanGoUp] = useState(false);
@@ -131,16 +153,10 @@ export default function App() {
   const [transferJobs, setTransferJobs] = useState<TransferProgressPayload[]>([]);
   const [conflictQueue, setConflictQueue] = useState<TransferConflictPayload[]>([]);
 
-  // Phase 3 state
+  // Phase 3 & 4 state
   const [searchOpen, setSearchOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [previewEntry, setPreviewEntry] = useState<FileEntry | null>(null);
-  const [showFolderSizes, setShowFolderSizes] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem(FOLDER_SIZES_STORAGE_KEY) === "true";
-    } catch {
-      return false;
-    }
-  });
   const [folderSizes, setFolderSizes] = useState<Record<string, number>>({});
   const folderSizeReqRef = useRef(0);
 
@@ -168,11 +184,33 @@ export default function App() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(FOLDER_SIZES_STORAGE_KEY, String(showFolderSizes));
+      localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
     } catch {
       // Ignore storage quota errors
     }
-  }, [showFolderSizes]);
+  }, [settings]);
+
+  // Apply Light / Dark / System theme
+  useEffect(() => {
+    const root = document.documentElement;
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+
+    const applyTheme = () => {
+      const isDark =
+        settings.theme === "dark" ||
+        (settings.theme === "system" && mq.matches);
+      root.classList.toggle("dark", isDark);
+      root.style.colorScheme =
+        settings.theme === "system" ? "light dark" : settings.theme;
+    };
+
+    applyTheme();
+    if (settings.theme === "system") {
+      mq.addEventListener("change", applyTheme);
+      return () => mq.removeEventListener("change", applyTheme);
+    }
+    return undefined;
+  }, [settings.theme]);
 
   const loadTabDirectory = useCallback(
     (
@@ -248,19 +286,24 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const [qa, drv] = await Promise.all([getQuickAccess(), getDrives()]);
+      const [qa, drv, startupPath] = await Promise.all([
+        getQuickAccess(),
+        getDrives(),
+        getStartupPath().catch(() => null),
+      ]);
       if (cancelled) return;
       setQuickAccess(qa);
       setDrives(drv);
 
       const initialPath =
+        startupPath ??
         qa.find((q) => q.id === "desktop")?.path ??
         qa[0]?.path ??
         drv[0]?.path ??
         "C:\\";
       homePathRef.current = initialPath;
 
-      const firstTab = createTab(initialPath);
+      const firstTab = createTab(initialPath, settings.defaultView);
       setTabs([firstTab]);
       setActiveTabId(firstTab.id);
       loadTabDirectory(
@@ -268,13 +311,14 @@ export default function App() {
         firstTab.path,
         firstTab.sortField,
         firstTab.sortDirection,
-        false,
+        settings.showHidden,
       );
     })();
 
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadTabDirectory]);
 
   // Background folder size calculation when enabled
@@ -411,7 +455,7 @@ export default function App() {
       const base = activeTab;
       const newTab = createTab(
         path,
-        base?.viewMode ?? "list",
+        base?.viewMode ?? settings.defaultView,
         base?.sortField ?? "name",
         base?.sortDirection ?? "asc",
       );
@@ -425,7 +469,7 @@ export default function App() {
         showHidden,
       );
     },
-    [activeTab, loadTabDirectory, showHidden],
+    [activeTab, loadTabDirectory, settings.defaultView, showHidden],
   );
 
   const handleCloseTab = useCallback(
@@ -621,21 +665,28 @@ export default function App() {
     [activeTab, loadTabDirectory, showHidden],
   );
 
+  const handleUpdateSettings = useCallback(
+    (patch: Partial<AppSettings>) => {
+      setSettings((prev) => {
+        const next = { ...prev, ...patch };
+        if (patch.showHidden !== undefined && activeTab) {
+          loadTabDirectory(
+            activeTab.id,
+            activeTab.path,
+            activeTab.sortField,
+            activeTab.sortDirection,
+            next.showHidden,
+          );
+        }
+        return next;
+      });
+    },
+    [activeTab, loadTabDirectory],
+  );
+
   const handleToggleHidden = useCallback(() => {
-    setShowHidden((prev) => {
-      const next = !prev;
-      if (activeTab) {
-        loadTabDirectory(
-          activeTab.id,
-          activeTab.path,
-          activeTab.sortField,
-          activeTab.sortDirection,
-          next,
-        );
-      }
-      return next;
-    });
-  }, [activeTab, loadTabDirectory]);
+    handleUpdateSettings({ showHidden: !showHidden });
+  }, [handleUpdateSettings, showHidden]);
 
   const handleAddressSubmit = useCallback(
     async (rawInput: string) => {
@@ -768,6 +819,11 @@ export default function App() {
       const isInputFocused =
         target?.tagName === "INPUT" || target?.tagName === "TEXTAREA";
 
+      if (e.ctrlKey && e.key === ",") {
+        e.preventDefault();
+        setSettingsOpen((prev) => !prev);
+        return;
+      }
       if (e.ctrlKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setSearchOpen((prev) => !prev);
@@ -812,6 +868,7 @@ export default function App() {
       if (
         isInputFocused ||
         searchOpen ||
+        settingsOpen ||
         nameModal !== null ||
         permDeletePaths !== null ||
         propertiesState.open ||
@@ -980,6 +1037,7 @@ export default function App() {
     previewEntry,
     propertiesState.open,
     searchOpen,
+    settingsOpen,
   ]);
 
   const selectedEntries = useMemo(() => {
@@ -1045,7 +1103,10 @@ export default function App() {
         }
         onPaste={() => void handlePasteInto(activeTab.path)}
         onOpenSearch={() => setSearchOpen(true)}
-        onToggleFolderSizes={() => setShowFolderSizes((prev) => !prev)}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onToggleFolderSizes={() =>
+          handleUpdateSettings({ showFolderSizes: !showFolderSizes })
+        }
         onTogglePin={handleTogglePin}
         onToggleHidden={handleToggleHidden}
         onChangeViewMode={(mode) =>
@@ -1298,6 +1359,14 @@ export default function App() {
             });
           }}
           onClose={() => setPreviewEntry(null)}
+        />
+      )}
+
+      {settingsOpen && (
+        <SettingsModal
+          settings={settings}
+          onUpdateSettings={handleUpdateSettings}
+          onClose={() => setSettingsOpen(false)}
         />
       )}
     </div>
