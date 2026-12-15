@@ -1,0 +1,199 @@
+import {
+  Download,
+  FileText,
+  Folder,
+  HardDrive,
+  Image,
+  Monitor,
+  Music,
+  Pin,
+  Video,
+  X,
+} from "lucide-react";
+import { formatBytes } from "../lib/format";
+import type { DriveInfo, PinnedFavorite, QuickAccessItem } from "../types/explorer";
+
+interface SidebarProps {
+  currentPath: string;
+  quickAccess: QuickAccessItem[];
+  favorites: PinnedFavorite[];
+  drives: DriveInfo[];
+  onNavigate: (path: string) => void;
+  onOpenInNewTab: (path: string) => void;
+  onUnpinFavorite: (path: string) => void;
+}
+
+function QuickIcon({ icon }: { icon: string }) {
+  switch (icon) {
+    case "monitor":
+      return <Monitor size={15} className="shrink-0 text-sky-500" />;
+    case "download":
+      return <Download size={15} className="shrink-0 text-blue-500" />;
+    case "file-text":
+      return <FileText size={15} className="shrink-0 text-amber-500" />;
+    case "image":
+      return <Image size={15} className="shrink-0 text-emerald-500" />;
+    case "music":
+      return <Music size={15} className="shrink-0 text-pink-500" />;
+    case "video":
+      return <Video size={15} className="shrink-0 text-purple-500" />;
+    default:
+      return <Folder size={15} className="shrink-0 text-amber-500" />;
+  }
+}
+
+export function Sidebar({
+  currentPath,
+  quickAccess,
+  favorites,
+  drives,
+  onNavigate,
+  onOpenInNewTab,
+  onUnpinFavorite,
+}: SidebarProps) {
+  const normalizedCurrent = currentPath.toLowerCase().replace(/[\\/]+$/, "");
+
+  const isSelected = (path: string) =>
+    path.toLowerCase().replace(/[\\/]+$/, "") === normalizedCurrent;
+
+  return (
+    <aside className="flex h-full w-60 shrink-0 flex-col gap-5 overflow-y-auto border-r border-neutral-200/80 bg-neutral-50/90 p-2.5 select-none dark:border-neutral-800 dark:bg-neutral-900/60">
+      {/* Quick Access */}
+      <section>
+        <div className="mb-1.5 px-2 text-[11px] font-semibold tracking-wider text-neutral-500 uppercase dark:text-neutral-400">
+          Quick Access
+        </div>
+        <div className="flex flex-col gap-0.5">
+          {quickAccess.map((item) => {
+            const active = isSelected(item.path);
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onNavigate(item.path)}
+                onMouseDown={(e) => {
+                  if (e.button === 1) {
+                    e.preventDefault();
+                    onOpenInNewTab(item.path);
+                  }
+                }}
+                title={item.path}
+                className={`flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors ${
+                  active
+                    ? "bg-blue-500/12 font-medium text-blue-700 dark:bg-blue-500/20 dark:text-blue-300"
+                    : "text-neutral-700 hover:bg-neutral-200/60 dark:text-neutral-300 dark:hover:bg-neutral-800/70"
+                }`}
+              >
+                <QuickIcon icon={item.icon} />
+                <span className="truncate">{item.name}</span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Pinned Favorites */}
+      {favorites.length > 0 && (
+        <section>
+          <div className="mb-1.5 px-2 text-[11px] font-semibold tracking-wider text-neutral-500 uppercase dark:text-neutral-400">
+            Favorites
+          </div>
+          <div className="flex flex-col gap-0.5">
+            {favorites.map((fav) => {
+              const active = isSelected(fav.path);
+              return (
+                <div
+                  key={fav.path}
+                  onClick={() => onNavigate(fav.path)}
+                  onMouseDown={(e) => {
+                    if (e.button === 1) {
+                      e.preventDefault();
+                      onOpenInNewTab(fav.path);
+                    }
+                  }}
+                  title={fav.path}
+                  className={`group flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] transition-colors ${
+                    active
+                      ? "bg-blue-500/12 font-medium text-blue-700 dark:bg-blue-500/20 dark:text-blue-300"
+                      : "text-neutral-700 hover:bg-neutral-200/60 dark:text-neutral-300 dark:hover:bg-neutral-800/70"
+                  }`}
+                >
+                  <Pin size={14} className="shrink-0 text-amber-500" />
+                  <span className="min-w-0 flex-1 truncate">{fav.name}</span>
+                  <button
+                    type="button"
+                    aria-label={`Unpin ${fav.name}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onUnpinFavorite(fav.path);
+                    }}
+                    className="rounded p-0.5 text-neutral-400 opacity-0 transition-opacity group-hover:opacity-100 hover:bg-neutral-300/60 hover:text-neutral-700 dark:hover:bg-neutral-700 dark:hover:text-neutral-200"
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* Drives */}
+      <section>
+        <div className="mb-1.5 px-2 text-[11px] font-semibold tracking-wider text-neutral-500 uppercase dark:text-neutral-400">
+          Drives
+        </div>
+        <div className="flex flex-col gap-1.5">
+          {drives.map((drive) => {
+            const active = isSelected(drive.path);
+            const ratio =
+              drive.totalBytes > 0 ? drive.usedBytes / drive.totalBytes : 0;
+            const pct = Math.min(100, Math.round(ratio * 100));
+            const barColor =
+              pct >= 90
+                ? "bg-red-500"
+                : pct >= 80
+                  ? "bg-amber-500"
+                  : "bg-blue-500";
+
+            return (
+              <button
+                key={drive.path}
+                type="button"
+                onClick={() => onNavigate(drive.path)}
+                onMouseDown={(e) => {
+                  if (e.button === 1) {
+                    e.preventDefault();
+                    onOpenInNewTab(drive.path);
+                  }
+                }}
+                title={`${drive.label} (${drive.letter}:) — ${formatBytes(drive.freeBytes)} free of ${formatBytes(drive.totalBytes)}`}
+                className={`flex flex-col gap-1.5 rounded-lg px-2.5 py-2 text-left transition-colors ${
+                  active
+                    ? "bg-blue-500/12 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300"
+                    : "text-neutral-700 hover:bg-neutral-200/60 dark:text-neutral-300 dark:hover:bg-neutral-800/70"
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  <HardDrive size={15} className="shrink-0 text-neutral-500 dark:text-neutral-400" />
+                  <span className="min-w-0 flex-1 truncate text-[13px] font-medium">
+                    {drive.label} ({drive.letter}:)
+                  </span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-neutral-200 dark:bg-neutral-800">
+                  <div
+                    className={`h-full rounded-full transition-all ${barColor}`}
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+                <div className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                  {formatBytes(drive.freeBytes)} free of {formatBytes(drive.totalBytes)}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+    </aside>
+  );
+}
