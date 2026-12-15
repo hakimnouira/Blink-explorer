@@ -1,3 +1,5 @@
+pub mod ops;
+
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;

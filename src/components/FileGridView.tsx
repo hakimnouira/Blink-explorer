@@ -5,21 +5,31 @@ import { FileIcon } from "./FileIcon";
 
 interface FileGridViewProps {
   entries: FileEntry[];
-  selectedPath: string | null;
-  onSelect: (entry: FileEntry) => void;
+  selectedPaths: string[];
+  cutPaths: Set<string>;
+  onSelect: (entry: FileEntry, e: React.MouseEvent) => void;
+  onClearSelection: () => void;
   onOpen: (entry: FileEntry) => void;
   onMiddleClickFolder: (entry: FileEntry) => void;
+  onContextMenu: (entry: FileEntry | null, e: React.MouseEvent) => void;
+  onDropOnFolder: (sourcePaths: string[], destDir: string, copyMode: boolean) => void;
 }
 
 export function FileGridView({
   entries,
-  selectedPath,
+  selectedPaths,
+  cutPaths,
   onSelect,
+  onClearSelection,
   onOpen,
   onMiddleClickFolder,
+  onContextMenu,
+  onDropOnFolder,
 }: FileGridViewProps) {
   const parentRef = useRef<HTMLDivElement>(null);
   const [columns, setColumns] = useState(5);
+  const [dragOverPath, setDragOverPath] = useState<string | null>(null);
+  const selectedSet = new Set(selectedPaths);
 
   useEffect(() => {
     const el = parentRef.current;
@@ -51,6 +61,15 @@ export function FileGridView({
   return (
     <div
       ref={parentRef}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClearSelection();
+      }}
+      onContextMenu={(e) => {
+        if (e.target === e.currentTarget) {
+          e.preventDefault();
+          onContextMenu(null, e);
+        }
+      }}
       className="h-full overflow-y-auto bg-white p-3 dark:bg-neutral-950"
     >
       <div
@@ -79,12 +98,62 @@ export function FileGridView({
               className="grid gap-2"
             >
               {rowEntries.map((entry) => {
-                const isSelected = entry.path === selectedPath;
+                const isSelected = selectedSet.has(entry.path);
+                const isCut = cutPaths.has(entry.path);
+                const isDropTarget = dragOverPath === entry.path;
+
                 return (
                   <div
                     key={entry.path}
-                    onClick={() => onSelect(entry)}
-                    onDoubleClick={() => onOpen(entry)}
+                    draggable
+                    onDragStart={(e) => {
+                      const paths = isSelected ? selectedPaths : [entry.path];
+                      e.dataTransfer.setData(
+                        "application/x-blink-paths",
+                        JSON.stringify(paths),
+                      );
+                      e.dataTransfer.effectAllowed = "copyMove";
+                    }}
+                    onDragOver={(e) => {
+                      if (!entry.isDir) return;
+                      if (e.dataTransfer.types.includes("application/x-blink-paths")) {
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = e.ctrlKey ? "copy" : "move";
+                        if (dragOverPath !== entry.path) setDragOverPath(entry.path);
+                      }
+                    }}
+                    onDragLeave={() => {
+                      if (dragOverPath === entry.path) setDragOverPath(null);
+                    }}
+                    onDrop={(e) => {
+                      if (!entry.isDir) return;
+                      setDragOverPath(null);
+                      const raw = e.dataTransfer.getData("application/x-blink-paths");
+                      if (!raw) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      try {
+                        const paths = JSON.parse(raw) as string[];
+                        if (Array.isArray(paths) && paths.length > 0) {
+                          onDropOnFolder(paths, entry.path, e.ctrlKey);
+                        }
+                      } catch {
+                        // Ignore invalid payload
+                      }
+                    }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelect(entry, e);
+                    }}
+                    onDoubleClick={(e) => {
+                      e.stopPropagation();
+                      onOpen(entry);
+                    }}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onContextMenu(entry, e);
+                    }}
                     onMouseDown={(e) => {
                       if (e.button === 1 && entry.isDir) {
                         e.preventDefault();
@@ -93,10 +162,12 @@ export function FileGridView({
                     }}
                     title={entry.name}
                     className={`flex cursor-default flex-col items-center justify-start gap-2 rounded-xl p-2.5 text-center select-none transition-colors ${
-                      isSelected
-                        ? "bg-blue-500/15 text-blue-900 ring-1 ring-blue-500/40 dark:bg-blue-500/25 dark:text-blue-100"
-                        : "text-neutral-800 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-900"
-                    } ${entry.isHidden ? "opacity-65" : ""}`}
+                      isDropTarget
+                        ? "bg-blue-500/20 ring-2 ring-blue-500"
+                        : isSelected
+                          ? "bg-blue-500/15 text-blue-900 ring-1 ring-blue-500/40 dark:bg-blue-500/25 dark:text-blue-100"
+                          : "text-neutral-800 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-900"
+                    } ${isCut ? "opacity-45" : entry.isHidden ? "opacity-65" : ""}`}
                   >
                     <FileIcon isDir={entry.isDir} extension={entry.extension} size={36} />
                     <span className="line-clamp-2 w-full text-xs leading-tight break-words">

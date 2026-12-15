@@ -66,6 +66,52 @@ export interface PinnedFavorite {
   path: string;
 }
 
+export interface ItemProperties {
+  name: string;
+  path: string;
+  parentPath: string | null;
+  isDir: boolean;
+  size: number;
+  itemCount: number | null;
+  folderCount: number | null;
+  createdMs: number | null;
+  modifiedMs: number | null;
+  accessedMs: number | null;
+  fileType: string;
+  isHidden: boolean;
+  isSystem: boolean;
+  isReadonly: boolean;
+  isSymlink: boolean;
+}
+
+export type TransferOperation = "copy" | "move";
+export type ConflictResolution = "replace" | "skip" | "keepBoth" | "cancel";
+
+export interface TransferConflictPayload {
+  jobId: string;
+  sourcePath: string;
+  destPath: string;
+  itemName: string;
+  isDir: boolean;
+}
+
+export interface TransferProgressPayload {
+  jobId: string;
+  operation: TransferOperation;
+  currentItem: string;
+  itemsDone: number;
+  itemsTotal: number;
+  bytesDone: number;
+  bytesTotal: number;
+  status: "running" | "waiting_conflict" | "done" | "cancelled" | "error";
+  error: string | null;
+}
+
+export interface ClipboardState {
+  mode: "copy" | "cut";
+  paths: string[];
+}
+
 export interface TabState {
   id: string;
   path: string;
@@ -76,7 +122,8 @@ export interface TabState {
   sortDirection: SortDirection;
   viewMode: ViewMode;
   entries: FileEntry[];
-  selectedPath: string | null;
+  selectedPaths: string[];
+  anchorPath: string | null;
   loading: boolean;
   error: string | null;
   skippedCount: number;

@@ -1,31 +1,53 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, FolderOpen } from "lucide-react";
+import { ConfirmDeleteModal } from "./components/ConfirmDeleteModal";
+import { ConflictModal } from "./components/ConflictModal";
+import { ContextMenu } from "./components/ContextMenu";
 import { FileGridView } from "./components/FileGridView";
 import { FileListView } from "./components/FileListView";
+import { NamePromptModal } from "./components/NamePromptModal";
+import { PropertiesModal } from "./components/PropertiesModal";
 import { Sidebar } from "./components/Sidebar";
 import { StatusBar } from "./components/StatusBar";
 import { TabBar } from "./components/TabBar";
 import { Toolbar } from "./components/Toolbar";
+import { TransferQueuePanel } from "./components/TransferQueuePanel";
 import { getFolderTitle } from "./lib/format";
 import {
+  cancelTransfer,
+  createFolder,
   getDrives,
+  getItemProperties,
   getParentPath,
   getQuickAccess,
   listDirectory,
   listenFsChanged,
+  listenTransferConflict,
+  listenTransferProgress,
+  openInWindowsExplorer,
   openWithDefaultApp,
+  permanentDeleteItems,
+  renameItem,
   resolvePath,
+  resolveTransferConflict,
+  startTransfer,
+  trashItems,
   unwatchDirectory,
   watchDirectory,
 } from "./lib/tauri";
 import type {
+  ClipboardState,
+  ConflictResolution,
   DriveInfo,
   FileEntry,
+  ItemProperties,
   PinnedFavorite,
   QuickAccessItem,
   SortDirection,
   SortField,
   TabState,
+  TransferConflictPayload,
+  TransferProgressPayload,
   ViewMode,
 } from "./types/explorer";
 
@@ -58,7 +80,8 @@ function createTab(
     sortDirection,
     viewMode,
     entries: [],
-    selectedPath: null,
+    selectedPaths: [],
+    anchorPath: null,
     loading: true,
     error: null,
     skippedCount: 0,
@@ -80,6 +103,28 @@ export default function App() {
   const [addressError, setAddressError] = useState<string | null>(null);
   const [canGoUp, setCanGoUp] = useState(false);
 
+  // Phase 2 state
+  const [clipboard, setClipboard] = useState<ClipboardState | null>(null);
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    entry: FileEntry | null;
+  } | null>(null);
+  const [nameModal, setNameModal] = useState<
+    | { mode: "newFolder"; parentDir: string }
+    | { mode: "rename"; entry: FileEntry }
+    | null
+  >(null);
+  const [permDeletePaths, setPermDeletePaths] = useState<string[] | null>(null);
+  const [propertiesState, setPropertiesState] = useState<{
+    open: boolean;
+    loading: boolean;
+    data: ItemProperties | null;
+    error: string | null;
+  }>({ open: false, loading: false, data: null, error: null });
+  const [transferJobs, setTransferJobs] = useState<TransferProgressPayload[]>([]);
+  const [conflictQueue, setConflictQueue] = useState<TransferConflictPayload[]>([]);
+
   const requestCounterRef = useRef(0);
   const activeRequestByTabRef = useRef<Record<string, number>>({});
   const homePathRef = useRef<string>("C:\\");
@@ -94,7 +139,6 @@ export default function App() {
     [tabs, activeTabId],
   );
 
-  // Persist favorites
   useEffect(() => {
     try {
       localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify(favorites));
@@ -173,7 +217,7 @@ export default function App() {
     [],
   );
 
-  // Initial startup load: Quick Access, Drives, and first tab
+  // Initial startup load
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -206,12 +250,10 @@ export default function App() {
     };
   }, [loadTabDirectory]);
 
-  // Watch active tab directory for external changes
+  // Watch active tab directory
   useEffect(() => {
     if (!activeTab) return;
-    watchDirectory(activeTab.id, activeTab.path).catch(() => {
-      // Non-fatal if a directory cannot be watched (e.g. disconnected drive)
-    });
+    watchDirectory(activeTab.id, activeTab.path).catch(() => {});
     getParentPath(activeTab.path)
       .then((parent) => setCanGoUp(parent !== null))
       .catch(() => setCanGoUp(false));
@@ -242,10 +284,51 @@ export default function App() {
     };
   }, [loadTabDirectory, showHidden]);
 
+  // Listen to background transfer progress & conflicts
+  useEffect(() => {
+    let unlistenProgress: (() => void) | null = null;
+    let unlistenConflict: (() => void) | null = null;
+
+    listenTransferProgress((payload) => {
+      setTransferJobs((prev) => {
+        const exists = prev.some((j) => j.jobId === payload.jobId);
+        if (!exists) return [...prev, payload];
+        return prev.map((j) => (j.jobId === payload.jobId ? payload : j));
+      });
+      if (payload.status === "done") {
+        // Refresh active tab in case watcher missed or for instant feedback
+        const current = tabsRef.current.find((t) => t.id === activeTabId);
+        if (current) {
+          loadTabDirectory(
+            current.id,
+            current.path,
+            current.sortField,
+            current.sortDirection,
+            showHidden,
+          );
+        }
+      }
+    }).then((fn) => {
+      unlistenProgress = fn;
+    });
+
+    listenTransferConflict((payload) => {
+      setConflictQueue((prev) => [...prev, payload]);
+    }).then((fn) => {
+      unlistenConflict = fn;
+    });
+
+    return () => {
+      unlistenProgress?.();
+      unlistenConflict?.();
+    };
+  }, [activeTabId, loadTabDirectory, showHidden]);
+
   const navigateTab = useCallback(
     (tabId: string, targetPath: string, pushHistory = true) => {
       setAddressError(null);
       setAddressEditing(false);
+      setContextMenu(null);
       const currentTab = tabsRef.current.find((t) => t.id === tabId);
       const targetSortField: SortField = currentTab?.sortField ?? "name";
       const targetSortDir: SortDirection = currentTab?.sortDirection ?? "asc";
@@ -263,7 +346,8 @@ export default function App() {
             title: getFolderTitle(targetPath),
             history: nextHistory,
             historyIndex: nextIndex,
-            selectedPath: null,
+            selectedPaths: [],
+            anchorPath: null,
           };
         }),
       );
@@ -336,7 +420,8 @@ export default function App() {
               historyIndex: prevIdx,
               path: prevPath,
               title: getFolderTitle(prevPath),
-              selectedPath: null,
+              selectedPaths: [],
+              anchorPath: null,
             }
           : t,
       ),
@@ -362,7 +447,8 @@ export default function App() {
               historyIndex: nextIdx,
               path: nextPath,
               title: getFolderTitle(nextPath),
-              selectedPath: null,
+              selectedPaths: [],
+              anchorPath: null,
             }
           : t,
       ),
@@ -409,6 +495,63 @@ export default function App() {
     },
     [activeTab, navigateTab],
   );
+
+  const handleSelectEntry = useCallback(
+    (entry: FileEntry, e: React.MouseEvent) => {
+      if (!activeTab) return;
+      const isCtrl = e.ctrlKey || e.metaKey;
+      const isShift = e.shiftKey;
+
+      setTabs((prev) =>
+        prev.map((t) => {
+          if (t.id !== activeTab.id) return t;
+
+          if (isShift && t.anchorPath) {
+            const anchorIdx = t.entries.findIndex((x) => x.path === t.anchorPath);
+            const targetIdx = t.entries.findIndex((x) => x.path === entry.path);
+            if (anchorIdx !== -1 && targetIdx !== -1) {
+              const [lo, hi] =
+                anchorIdx <= targetIdx
+                  ? [anchorIdx, targetIdx]
+                  : [targetIdx, anchorIdx];
+              const rangePaths = t.entries.slice(lo, hi + 1).map((x) => x.path);
+              return { ...t, selectedPaths: rangePaths };
+            }
+          }
+
+          if (isCtrl) {
+            const exists = t.selectedPaths.includes(entry.path);
+            const nextSelected = exists
+              ? t.selectedPaths.filter((p) => p !== entry.path)
+              : [...t.selectedPaths, entry.path];
+            return {
+              ...t,
+              selectedPaths: nextSelected,
+              anchorPath: entry.path,
+            };
+          }
+
+          return {
+            ...t,
+            selectedPaths: [entry.path],
+            anchorPath: entry.path,
+          };
+        }),
+      );
+    },
+    [activeTab],
+  );
+
+  const handleClearSelection = useCallback(() => {
+    if (!activeTab) return;
+    setTabs((prev) =>
+      prev.map((t) =>
+        t.id === activeTab.id
+          ? { ...t, selectedPaths: [], anchorPath: null }
+          : t,
+      ),
+    );
+  }, [activeTab]);
 
   const handleSortChange = useCallback(
     (field: SortField) => {
@@ -482,6 +625,92 @@ export default function App() {
     setFavorites((prev) => prev.filter((f) => normalizePathKey(f.path) !== key));
   }, []);
 
+  // File operation handlers
+  const handleCopyCut = useCallback(
+    (mode: "copy" | "cut", paths?: string[]) => {
+      if (!activeTab) return;
+      const targetPaths = paths ?? activeTab.selectedPaths;
+      if (targetPaths.length === 0) return;
+      setClipboard({ mode, paths: targetPaths });
+    },
+    [activeTab],
+  );
+
+  const handlePasteInto = useCallback(
+    async (destDir: string) => {
+      if (!clipboard || clipboard.paths.length === 0) return;
+      setAddressError(null);
+      try {
+        const op = clipboard.mode === "cut" ? "move" : "copy";
+        await startTransfer(op, clipboard.paths, destDir);
+        if (clipboard.mode === "cut") {
+          setClipboard(null);
+        }
+      } catch (err: unknown) {
+        setAddressError(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [clipboard],
+  );
+
+  const handleDropOnDestination = useCallback(
+    async (sourcePaths: string[], destDir: string, copyMode: boolean) => {
+      setAddressError(null);
+      try {
+        await startTransfer(copyMode ? "copy" : "move", sourcePaths, destDir);
+      } catch (err: unknown) {
+        setAddressError(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [],
+  );
+
+  const handleTrashPaths = useCallback(
+    async (paths: string[]) => {
+      if (paths.length === 0) return;
+      setAddressError(null);
+      try {
+        await trashItems(paths);
+        handleRefresh();
+      } catch (err: unknown) {
+        setAddressError(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [handleRefresh],
+  );
+
+  const handleOpenProperties = useCallback(async (path: string) => {
+    setPropertiesState({ open: true, loading: true, data: null, error: null });
+    try {
+      const data = await getItemProperties(path);
+      setPropertiesState({ open: true, loading: false, data, error: null });
+    } catch (err: unknown) {
+      setPropertiesState({
+        open: true,
+        loading: false,
+        data: null,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }, []);
+
+  const handleContextMenu = useCallback(
+    (entry: FileEntry | null, e: React.MouseEvent) => {
+      if (!activeTab) return;
+      if (entry && !activeTab.selectedPaths.includes(entry.path)) {
+        setTabs((prev) =>
+          prev.map((t) =>
+            t.id === activeTab.id
+              ? { ...t, selectedPaths: [entry.path], anchorPath: entry.path }
+              : t,
+          ),
+        );
+      }
+      setContextMenu({ x: e.clientX, y: e.clientY, entry });
+    },
+    [activeTab],
+  );
+
   // Global keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -526,7 +755,82 @@ export default function App() {
         return;
       }
 
-      if (isInputFocused) return;
+      if (
+        isInputFocused ||
+        nameModal !== null ||
+        permDeletePaths !== null ||
+        propertiesState.open ||
+        conflictQueue.length > 0
+      ) {
+        return;
+      }
+
+      if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "n") {
+        e.preventDefault();
+        setNameModal({ mode: "newFolder", parentDir: activeTab.path });
+        return;
+      }
+
+      if (e.ctrlKey && e.key.toLowerCase() === "a") {
+        e.preventDefault();
+        setTabs((prev) =>
+          prev.map((t) =>
+            t.id === activeTab.id
+              ? {
+                  ...t,
+                  selectedPaths: t.entries.map((x) => x.path),
+                  anchorPath: t.entries[0]?.path ?? null,
+                }
+              : t,
+          ),
+        );
+        return;
+      }
+
+      if (e.ctrlKey && e.key.toLowerCase() === "c") {
+        e.preventDefault();
+        handleCopyCut("copy");
+        return;
+      }
+
+      if (e.ctrlKey && e.key.toLowerCase() === "x") {
+        e.preventDefault();
+        handleCopyCut("cut");
+        return;
+      }
+
+      if (e.ctrlKey && e.key.toLowerCase() === "v") {
+        e.preventDefault();
+        void handlePasteInto(activeTab.path);
+        return;
+      }
+
+      if (e.key === "F2" && activeTab.selectedPaths.length === 1) {
+        const entry = activeTab.entries.find(
+          (x) => x.path === activeTab.selectedPaths[0],
+        );
+        if (entry) {
+          e.preventDefault();
+          setNameModal({ mode: "rename", entry });
+        }
+        return;
+      }
+
+      if (e.key === "Delete" && activeTab.selectedPaths.length > 0) {
+        e.preventDefault();
+        if (e.shiftKey) {
+          setPermDeletePaths(activeTab.selectedPaths);
+        } else {
+          void handleTrashPaths(activeTab.selectedPaths);
+        }
+        return;
+      }
+
+      if (e.altKey && e.key === "Enter" && activeTab.selectedPaths.length === 1) {
+        e.preventDefault();
+        void handleOpenProperties(activeTab.selectedPaths[0]);
+        return;
+      }
 
       if (e.key === "Backspace") {
         e.preventDefault();
@@ -534,9 +838,9 @@ export default function App() {
         return;
       }
 
-      if (e.key === "Enter" && activeTab.selectedPath) {
+      if (e.key === "Enter" && activeTab.selectedPaths.length === 1) {
         const entry = activeTab.entries.find(
-          (item) => item.path === activeTab.selectedPath,
+          (item) => item.path === activeTab.selectedPaths[0],
         );
         if (entry) {
           e.preventDefault();
@@ -548,8 +852,10 @@ export default function App() {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         if (activeTab.entries.length === 0) return;
         e.preventDefault();
+        const lastSelected =
+          activeTab.selectedPaths[activeTab.selectedPaths.length - 1] ?? null;
         const curIdx = activeTab.entries.findIndex(
-          (item) => item.path === activeTab.selectedPath,
+          (item) => item.path === lastSelected,
         );
         const delta = e.key === "ArrowDown" ? 1 : -1;
         const nextIdx =
@@ -559,7 +865,13 @@ export default function App() {
         const nextEntry = activeTab.entries[nextIdx];
         setTabs((prev) =>
           prev.map((t) =>
-            t.id === activeTab.id ? { ...t, selectedPath: nextEntry.path } : t,
+            t.id === activeTab.id
+              ? {
+                  ...t,
+                  selectedPaths: [nextEntry.path],
+                  anchorPath: nextEntry.path,
+                }
+              : t,
           ),
         );
       }
@@ -569,19 +881,33 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
     activeTab,
+    conflictQueue.length,
     handleBack,
     handleCloseTab,
+    handleCopyCut,
     handleForward,
     handleOpenEntry,
     handleOpenInNewTab,
+    handleOpenProperties,
+    handlePasteInto,
     handleRefresh,
+    handleTrashPaths,
     handleUp,
+    nameModal,
+    permDeletePaths,
+    propertiesState.open,
   ]);
 
-  const selectedEntry = useMemo(() => {
-    if (!activeTab?.selectedPath) return null;
-    return activeTab.entries.find((e) => e.path === activeTab.selectedPath) ?? null;
+  const selectedEntries = useMemo(() => {
+    if (!activeTab || activeTab.selectedPaths.length === 0) return [];
+    const selectedSet = new Set(activeTab.selectedPaths);
+    return activeTab.entries.filter((e) => selectedSet.has(e.path));
   }, [activeTab]);
+
+  const cutPathsSet = useMemo(() => {
+    if (!clipboard || clipboard.mode !== "cut") return new Set<string>();
+    return new Set(clipboard.paths);
+  }, [clipboard]);
 
   if (!activeTab) {
     return (
@@ -590,6 +916,13 @@ export default function App() {
       </div>
     );
   }
+
+  const activeConflict = conflictQueue[0] ?? null;
+  const firstPermDeleteName =
+    permDeletePaths && permDeletePaths.length > 0
+      ? activeTab.entries.find((e) => e.path === permDeletePaths[0])?.name ??
+        permDeletePaths[0]
+      : "";
 
   return (
     <div className="flex h-full flex-col overflow-hidden bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
@@ -609,6 +942,7 @@ export default function App() {
         loading={activeTab.loading}
         isPinned={isCurrentPinned}
         showHidden={showHidden}
+        hasClipboard={Boolean(clipboard && clipboard.paths.length > 0)}
         viewMode={activeTab.viewMode}
         sortField={activeTab.sortField}
         sortDirection={activeTab.sortDirection}
@@ -621,6 +955,10 @@ export default function App() {
         onRefresh={handleRefresh}
         onNavigate={(path) => navigateTab(activeTab.id, path, true)}
         onAddressSubmit={(raw) => void handleAddressSubmit(raw)}
+        onNewFolder={() =>
+          setNameModal({ mode: "newFolder", parentDir: activeTab.path })
+        }
+        onPaste={() => void handlePasteInto(activeTab.path)}
         onTogglePin={handleTogglePin}
         onToggleHidden={handleToggleHidden}
         onChangeViewMode={(mode) =>
@@ -640,6 +978,9 @@ export default function App() {
           onNavigate={(path) => navigateTab(activeTab.id, path, true)}
           onOpenInNewTab={handleOpenInNewTab}
           onUnpinFavorite={handleUnpinFavorite}
+          onDropOnDestination={(sources, destDir, copyMode) =>
+            void handleDropOnDestination(sources, destDir, copyMode)
+          }
         />
 
         <main className="min-w-0 flex-1 overflow-hidden">
@@ -654,40 +995,46 @@ export default function App() {
               </p>
             </div>
           ) : !activeTab.loading && activeTab.entries.length === 0 ? (
-            <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-neutral-400 dark:text-neutral-500">
+            <div
+              onContextMenu={(e) => {
+                e.preventDefault();
+                handleContextMenu(null, e);
+              }}
+              className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-neutral-400 dark:text-neutral-500"
+            >
               <FolderOpen size={40} strokeWidth={1.5} />
               <p className="text-sm font-medium">This folder is empty</p>
             </div>
           ) : activeTab.viewMode === "list" ? (
             <FileListView
               entries={activeTab.entries}
-              selectedPath={activeTab.selectedPath}
+              selectedPaths={activeTab.selectedPaths}
+              cutPaths={cutPathsSet}
               sortField={activeTab.sortField}
               sortDirection={activeTab.sortDirection}
               onSortChange={handleSortChange}
-              onSelect={(entry) =>
-                setTabs((prev) =>
-                  prev.map((t) =>
-                    t.id === activeTab.id ? { ...t, selectedPath: entry.path } : t,
-                  ),
-                )
-              }
+              onSelect={handleSelectEntry}
+              onClearSelection={handleClearSelection}
               onOpen={handleOpenEntry}
               onMiddleClickFolder={(entry) => handleOpenInNewTab(entry.path)}
+              onContextMenu={handleContextMenu}
+              onDropOnFolder={(sources, destDir, copyMode) =>
+                void handleDropOnDestination(sources, destDir, copyMode)
+              }
             />
           ) : (
             <FileGridView
               entries={activeTab.entries}
-              selectedPath={activeTab.selectedPath}
-              onSelect={(entry) =>
-                setTabs((prev) =>
-                  prev.map((t) =>
-                    t.id === activeTab.id ? { ...t, selectedPath: entry.path } : t,
-                  ),
-                )
-              }
+              selectedPaths={activeTab.selectedPaths}
+              cutPaths={cutPathsSet}
+              onSelect={handleSelectEntry}
+              onClearSelection={handleClearSelection}
               onOpen={handleOpenEntry}
               onMiddleClickFolder={(entry) => handleOpenInNewTab(entry.path)}
+              onContextMenu={handleContextMenu}
+              onDropOnFolder={(sources, destDir, copyMode) =>
+                void handleDropOnDestination(sources, destDir, copyMode)
+              }
             />
           )}
         </main>
@@ -695,9 +1042,142 @@ export default function App() {
 
       <StatusBar
         totalCount={activeTab.entries.length}
-        selectedEntry={selectedEntry}
+        selectedEntries={selectedEntries}
         skippedCount={activeTab.skippedCount}
         loading={activeTab.loading}
+      />
+
+      {contextMenu && (
+        <ContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          targetEntry={contextMenu.entry}
+          selectedCount={activeTab.selectedPaths.length}
+          hasClipboard={Boolean(clipboard && clipboard.paths.length > 0)}
+          onClose={() => setContextMenu(null)}
+          onOpen={() => {
+            if (contextMenu.entry) handleOpenEntry(contextMenu.entry);
+          }}
+          onOpenInNewTab={() => {
+            if (contextMenu.entry?.isDir) handleOpenInNewTab(contextMenu.entry.path);
+          }}
+          onCopy={() => handleCopyCut("copy")}
+          onCut={() => handleCopyCut("cut")}
+          onPaste={() => {
+            const dest = contextMenu.entry?.isDir
+              ? contextMenu.entry.path
+              : activeTab.path;
+            void handlePasteInto(dest);
+          }}
+          onRename={() => {
+            if (contextMenu.entry) {
+              setNameModal({ mode: "rename", entry: contextMenu.entry });
+            }
+          }}
+          onDelete={() => void handleTrashPaths(activeTab.selectedPaths)}
+          onNewFolder={() =>
+            setNameModal({ mode: "newFolder", parentDir: activeTab.path })
+          }
+          onCopyPath={() => {
+            const text =
+              activeTab.selectedPaths.length > 0
+                ? activeTab.selectedPaths.join("\n")
+                : activeTab.path;
+            void navigator.clipboard.writeText(text);
+          }}
+          onOpenInExplorer={() => {
+            const target = contextMenu.entry?.path ?? activeTab.path;
+            openInWindowsExplorer(target).catch((err: unknown) => {
+              setAddressError(err instanceof Error ? err.message : String(err));
+            });
+          }}
+          onProperties={() => {
+            const target = contextMenu.entry?.path ?? activeTab.path;
+            void handleOpenProperties(target);
+          }}
+          onRefresh={handleRefresh}
+        />
+      )}
+
+      {nameModal && (
+        <NamePromptModal
+          title={nameModal.mode === "newFolder" ? "New Folder" : "Rename"}
+          initialValue={
+            nameModal.mode === "newFolder" ? "New Folder" : nameModal.entry.name
+          }
+          submitLabel={nameModal.mode === "newFolder" ? "Create" : "Rename"}
+          selectStemOnly={
+            nameModal.mode === "rename" && !nameModal.entry.isDir
+          }
+          onClose={() => setNameModal(null)}
+          onSubmit={async (value) => {
+            if (nameModal.mode === "newFolder") {
+              await createFolder(nameModal.parentDir, value);
+            } else {
+              await renameItem(nameModal.entry.path, value);
+            }
+            handleRefresh();
+          }}
+        />
+      )}
+
+      {permDeletePaths && (
+        <ConfirmDeleteModal
+          count={permDeletePaths.length}
+          firstName={firstPermDeleteName}
+          onCancel={() => setPermDeletePaths(null)}
+          onConfirm={() => {
+            const paths = permDeletePaths;
+            setPermDeletePaths(null);
+            permanentDeleteItems(paths)
+              .then(() => handleRefresh())
+              .catch((err: unknown) => {
+                setAddressError(err instanceof Error ? err.message : String(err));
+              });
+          }}
+        />
+      )}
+
+      {propertiesState.open && (
+        <PropertiesModal
+          properties={propertiesState.data}
+          loading={propertiesState.loading}
+          error={propertiesState.error}
+          onClose={() =>
+            setPropertiesState({
+              open: false,
+              loading: false,
+              data: null,
+              error: null,
+            })
+          }
+        />
+      )}
+
+      {activeConflict && (
+        <ConflictModal
+          conflict={activeConflict}
+          onResolve={(resolution: ConflictResolution, applyToAll: boolean) => {
+            setConflictQueue((prev) => prev.slice(1));
+            resolveTransferConflict(
+              activeConflict.jobId,
+              resolution,
+              applyToAll,
+            ).catch((err: unknown) => {
+              setAddressError(err instanceof Error ? err.message : String(err));
+            });
+          }}
+        />
+      )}
+
+      <TransferQueuePanel
+        jobs={transferJobs}
+        onCancel={(jobId) => {
+          cancelTransfer(jobId).catch(() => {});
+        }}
+        onDismiss={(jobId) => {
+          setTransferJobs((prev) => prev.filter((j) => j.jobId !== jobId));
+        }}
       />
     </div>
   );

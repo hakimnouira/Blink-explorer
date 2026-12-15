@@ -1,3 +1,6 @@
+use crate::fs::ops::{
+    self, ConflictResolution, ItemProperties, TransferManager, TransferOperation,
+};
 use crate::fs::{self, DirListingEvent, SortDirection, SortField};
 use crate::watcher::WatcherManager;
 use crate::windows_shell::{self, DriveInfo, QuickAccessItem};
@@ -80,6 +83,11 @@ pub fn open_with_default_app(path: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub fn open_in_windows_explorer(path: String) -> Result<(), String> {
+    windows_shell::open_in_windows_explorer(&path)
+}
+
+#[tauri::command]
 pub fn resolve_path(input: String) -> Result<String, String> {
     fs::resolve_path(&input)
 }
@@ -87,4 +95,65 @@ pub fn resolve_path(input: String) -> Result<String, String> {
 #[tauri::command]
 pub fn get_parent_path(path: String) -> Option<String> {
     fs::get_parent_path(&path)
+}
+
+#[tauri::command]
+pub fn create_folder(parent_dir: String, name: String) -> Result<String, String> {
+    ops::create_folder(PathBuf::from(parent_dir).as_path(), &name)
+}
+
+#[tauri::command]
+pub fn rename_item(path: String, new_name: String) -> Result<String, String> {
+    ops::rename_item(PathBuf::from(path).as_path(), &new_name)
+}
+
+#[tauri::command]
+pub async fn trash_items(paths: Vec<String>) -> Result<usize, String> {
+    let path_bufs: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    tokio::task::spawn_blocking(move || ops::trash_items(&path_bufs))
+        .await
+        .map_err(|e| format!("Recycle Bin task failed: {e}"))?
+}
+
+#[tauri::command]
+pub async fn permanent_delete_items(paths: Vec<String>) -> Result<usize, String> {
+    let path_bufs: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    tokio::task::spawn_blocking(move || ops::permanent_delete_items(&path_bufs))
+        .await
+        .map_err(|e| format!("Delete task failed: {e}"))?
+}
+
+#[tauri::command]
+pub async fn get_item_properties(path: String) -> Result<ItemProperties, String> {
+    let target = PathBuf::from(path);
+    tokio::task::spawn_blocking(move || ops::get_item_properties(&target))
+        .await
+        .map_err(|e| format!("Properties task failed: {e}"))?
+}
+
+#[tauri::command]
+pub fn start_transfer(
+    app: AppHandle,
+    state: State<'_, TransferManager>,
+    operation: TransferOperation,
+    sources: Vec<String>,
+    dest_dir: String,
+) -> Result<String, String> {
+    let src_bufs: Vec<PathBuf> = sources.into_iter().map(PathBuf::from).collect();
+    state.start_transfer(app, operation, src_bufs, PathBuf::from(dest_dir))
+}
+
+#[tauri::command]
+pub fn resolve_transfer_conflict(
+    state: State<'_, TransferManager>,
+    job_id: String,
+    resolution: ConflictResolution,
+    apply_to_all: bool,
+) -> Result<(), String> {
+    state.resolve_conflict(&job_id, resolution, apply_to_all)
+}
+
+#[tauri::command]
+pub fn cancel_transfer(state: State<'_, TransferManager>, job_id: String) {
+    state.cancel_transfer(&job_id);
 }

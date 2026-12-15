@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { formatBytes, formatDate } from "../lib/format";
@@ -7,26 +7,36 @@ import { FileIcon } from "./FileIcon";
 
 interface FileListViewProps {
   entries: FileEntry[];
-  selectedPath: string | null;
+  selectedPaths: string[];
+  cutPaths: Set<string>;
   sortField: SortField;
   sortDirection: SortDirection;
   onSortChange: (field: SortField) => void;
-  onSelect: (entry: FileEntry) => void;
+  onSelect: (entry: FileEntry, e: React.MouseEvent) => void;
+  onClearSelection: () => void;
   onOpen: (entry: FileEntry) => void;
   onMiddleClickFolder: (entry: FileEntry) => void;
+  onContextMenu: (entry: FileEntry | null, e: React.MouseEvent) => void;
+  onDropOnFolder: (sourcePaths: string[], destDir: string, copyMode: boolean) => void;
 }
 
 export function FileListView({
   entries,
-  selectedPath,
+  selectedPaths,
+  cutPaths,
   sortField,
   sortDirection,
   onSortChange,
   onSelect,
+  onClearSelection,
   onOpen,
   onMiddleClickFolder,
+  onContextMenu,
+  onDropOnFolder,
 }: FileListViewProps) {
   const parentRef = useRef<HTMLDivElement>(null);
+  const [dragOverPath, setDragOverPath] = useState<string | null>(null);
+  const selectedSet = new Set(selectedPaths);
 
   const rowVirtualizer = useVirtualizer({
     count: entries.length,
@@ -38,9 +48,9 @@ export function FileListView({
   const renderSortIcon = (field: SortField) => {
     if (sortField !== field) return null;
     return sortDirection === "asc" ? (
-      <ArrowUp size={12} className="inline ml-1" />
+      <ArrowUp size={12} className="ml-1 inline" />
     ) : (
-      <ArrowDown size={12} className="inline ml-1" />
+      <ArrowDown size={12} className="ml-1 inline" />
     );
   };
 
@@ -79,7 +89,19 @@ export function FileListView({
       </div>
 
       {/* Virtualized Rows */}
-      <div ref={parentRef} className="min-h-0 flex-1 overflow-y-auto px-2 py-1">
+      <div
+        ref={parentRef}
+        onClick={(e) => {
+          if (e.target === e.currentTarget) onClearSelection();
+        }}
+        onContextMenu={(e) => {
+          if (e.target === e.currentTarget) {
+            e.preventDefault();
+            onContextMenu(null, e);
+          }
+        }}
+        className="min-h-0 flex-1 overflow-y-auto px-2 py-1"
+      >
         <div
           style={{
             height: `${rowVirtualizer.getTotalSize()}px`,
@@ -89,13 +111,62 @@ export function FileListView({
         >
           {rowVirtualizer.getVirtualItems().map((virtualRow) => {
             const entry = entries[virtualRow.index];
-            const isSelected = entry.path === selectedPath;
+            const isSelected = selectedSet.has(entry.path);
+            const isCut = cutPaths.has(entry.path);
+            const isDropTarget = dragOverPath === entry.path;
 
             return (
               <div
                 key={entry.path}
-                onClick={() => onSelect(entry)}
-                onDoubleClick={() => onOpen(entry)}
+                draggable
+                onDragStart={(e) => {
+                  const paths = isSelected ? selectedPaths : [entry.path];
+                  e.dataTransfer.setData(
+                    "application/x-blink-paths",
+                    JSON.stringify(paths),
+                  );
+                  e.dataTransfer.effectAllowed = "copyMove";
+                }}
+                onDragOver={(e) => {
+                  if (!entry.isDir) return;
+                  if (e.dataTransfer.types.includes("application/x-blink-paths")) {
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = e.ctrlKey ? "copy" : "move";
+                    if (dragOverPath !== entry.path) setDragOverPath(entry.path);
+                  }
+                }}
+                onDragLeave={() => {
+                  if (dragOverPath === entry.path) setDragOverPath(null);
+                }}
+                onDrop={(e) => {
+                  if (!entry.isDir) return;
+                  setDragOverPath(null);
+                  const raw = e.dataTransfer.getData("application/x-blink-paths");
+                  if (!raw) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  try {
+                    const paths = JSON.parse(raw) as string[];
+                    if (Array.isArray(paths) && paths.length > 0) {
+                      onDropOnFolder(paths, entry.path, e.ctrlKey);
+                    }
+                  } catch {
+                    // Ignore invalid payload
+                  }
+                }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSelect(entry, e);
+                }}
+                onDoubleClick={(e) => {
+                  e.stopPropagation();
+                  onOpen(entry);
+                }}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onContextMenu(entry, e);
+                }}
                 onMouseDown={(e) => {
                   if (e.button === 1 && entry.isDir) {
                     e.preventDefault();
@@ -111,10 +182,12 @@ export function FileListView({
                   transform: `translateY(${virtualRow.start}px)`,
                 }}
                 className={`grid cursor-default grid-cols-[minmax(220px,1fr)_170px_140px_100px] items-center rounded-md px-2 text-[13px] select-none transition-colors ${
-                  isSelected
-                    ? "bg-blue-500/15 text-blue-900 dark:bg-blue-500/25 dark:text-blue-100"
-                    : "text-neutral-800 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-900"
-                } ${entry.isHidden ? "opacity-65" : ""}`}
+                  isDropTarget
+                    ? "bg-blue-500/20 ring-1 ring-blue-500"
+                    : isSelected
+                      ? "bg-blue-500/15 text-blue-900 dark:bg-blue-500/25 dark:text-blue-100"
+                      : "text-neutral-800 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-900"
+                } ${isCut ? "opacity-45" : entry.isHidden ? "opacity-65" : ""}`}
               >
                 <div className="flex min-w-0 items-center gap-2.5 pr-3">
                   <FileIcon isDir={entry.isDir} extension={entry.extension} size={17} />

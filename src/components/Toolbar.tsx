@@ -4,8 +4,10 @@ import {
   ArrowRight,
   ArrowUp,
   ChevronRight,
+  ClipboardPaste,
   Eye,
   EyeOff,
+  FolderPlus,
   LayoutGrid,
   List,
   RefreshCw,
@@ -22,6 +24,7 @@ interface ToolbarProps {
   loading: boolean;
   isPinned: boolean;
   showHidden: boolean;
+  hasClipboard: boolean;
   viewMode: ViewMode;
   sortField: SortField;
   sortDirection: SortDirection;
@@ -34,6 +37,8 @@ interface ToolbarProps {
   onRefresh: () => void;
   onNavigate: (path: string) => void;
   onAddressSubmit: (rawPath: string) => void;
+  onNewFolder: () => void;
+  onPaste: () => void;
   onTogglePin: () => void;
   onToggleHidden: () => void;
   onChangeViewMode: (mode: ViewMode) => void;
@@ -48,6 +53,7 @@ export function Toolbar({
   loading,
   isPinned,
   showHidden,
+  hasClipboard,
   viewMode,
   sortField,
   sortDirection,
@@ -60,6 +66,8 @@ export function Toolbar({
   onRefresh,
   onNavigate,
   onAddressSubmit,
+  onNewFolder,
+  onPaste,
   onTogglePin,
   onToggleHidden,
   onChangeViewMode,
@@ -191,6 +199,27 @@ export function Toolbar({
 
         {/* Right Controls */}
         <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={onNewFolder}
+            title="New folder (Ctrl+Shift+N)"
+            className="flex h-8 w-8 items-center justify-center rounded-md text-neutral-600 transition-colors hover:bg-neutral-100 dark:text-neutral-400 dark:hover:bg-neutral-800"
+          >
+            <FolderPlus size={16} />
+          </button>
+
+          {hasClipboard && (
+            <button
+              type="button"
+              onClick={onPaste}
+              title="Paste (Ctrl+V)"
+              className="flex h-8 items-center gap-1 rounded-md bg-blue-50 px-2 text-xs font-medium text-blue-600 transition-colors hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-400 dark:hover:bg-blue-900/60"
+            >
+              <ClipboardPaste size={14} />
+              <span>Paste</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onTogglePin}

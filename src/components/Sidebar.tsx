@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   Download,
   FileText,
@@ -21,6 +22,7 @@ interface SidebarProps {
   onNavigate: (path: string) => void;
   onOpenInNewTab: (path: string) => void;
   onUnpinFavorite: (path: string) => void;
+  onDropOnDestination: (sourcePaths: string[], destDir: string, copyMode: boolean) => void;
 }
 
 function QuickIcon({ icon }: { icon: string }) {
@@ -50,11 +52,40 @@ export function Sidebar({
   onNavigate,
   onOpenInNewTab,
   onUnpinFavorite,
+  onDropOnDestination,
 }: SidebarProps) {
+  const [dragOverPath, setDragOverPath] = useState<string | null>(null);
   const normalizedCurrent = currentPath.toLowerCase().replace(/[\\/]+$/, "");
 
   const isSelected = (path: string) =>
     path.toLowerCase().replace(/[\\/]+$/, "") === normalizedCurrent;
+
+  const makeDropHandlers = (destPath: string) => ({
+    onDragOver: (e: React.DragEvent) => {
+      if (e.dataTransfer.types.includes("application/x-blink-paths")) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = e.ctrlKey ? "copy" : "move";
+        if (dragOverPath !== destPath) setDragOverPath(destPath);
+      }
+    },
+    onDragLeave: () => {
+      if (dragOverPath === destPath) setDragOverPath(null);
+    },
+    onDrop: (e: React.DragEvent) => {
+      setDragOverPath(null);
+      const raw = e.dataTransfer.getData("application/x-blink-paths");
+      if (!raw) return;
+      e.preventDefault();
+      try {
+        const paths = JSON.parse(raw) as string[];
+        if (Array.isArray(paths) && paths.length > 0) {
+          onDropOnDestination(paths, destPath, e.ctrlKey);
+        }
+      } catch {
+        // Ignore invalid payload
+      }
+    },
+  });
 
   return (
     <aside className="flex h-full w-60 shrink-0 flex-col gap-5 overflow-y-auto border-r border-neutral-200/80 bg-neutral-50/90 p-2.5 select-none dark:border-neutral-800 dark:bg-neutral-900/60">
@@ -66,10 +97,12 @@ export function Sidebar({
         <div className="flex flex-col gap-0.5">
           {quickAccess.map((item) => {
             const active = isSelected(item.path);
+            const isDrop = dragOverPath === item.path;
             return (
               <button
                 key={item.id}
                 type="button"
+                {...makeDropHandlers(item.path)}
                 onClick={() => onNavigate(item.path)}
                 onMouseDown={(e) => {
                   if (e.button === 1) {
@@ -79,9 +112,11 @@ export function Sidebar({
                 }}
                 title={item.path}
                 className={`flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors ${
-                  active
-                    ? "bg-blue-500/12 font-medium text-blue-700 dark:bg-blue-500/20 dark:text-blue-300"
-                    : "text-neutral-700 hover:bg-neutral-200/60 dark:text-neutral-300 dark:hover:bg-neutral-800/70"
+                  isDrop
+                    ? "bg-blue-500/20 ring-1 ring-blue-500"
+                    : active
+                      ? "bg-blue-500/12 font-medium text-blue-700 dark:bg-blue-500/20 dark:text-blue-300"
+                      : "text-neutral-700 hover:bg-neutral-200/60 dark:text-neutral-300 dark:hover:bg-neutral-800/70"
                 }`}
               >
                 <QuickIcon icon={item.icon} />
@@ -101,9 +136,11 @@ export function Sidebar({
           <div className="flex flex-col gap-0.5">
             {favorites.map((fav) => {
               const active = isSelected(fav.path);
+              const isDrop = dragOverPath === fav.path;
               return (
                 <div
                   key={fav.path}
+                  {...makeDropHandlers(fav.path)}
                   onClick={() => onNavigate(fav.path)}
                   onMouseDown={(e) => {
                     if (e.button === 1) {
@@ -113,9 +150,11 @@ export function Sidebar({
                   }}
                   title={fav.path}
                   className={`group flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] transition-colors ${
-                    active
-                      ? "bg-blue-500/12 font-medium text-blue-700 dark:bg-blue-500/20 dark:text-blue-300"
-                      : "text-neutral-700 hover:bg-neutral-200/60 dark:text-neutral-300 dark:hover:bg-neutral-800/70"
+                    isDrop
+                      ? "bg-blue-500/20 ring-1 ring-blue-500"
+                      : active
+                        ? "bg-blue-500/12 font-medium text-blue-700 dark:bg-blue-500/20 dark:text-blue-300"
+                        : "text-neutral-700 hover:bg-neutral-200/60 dark:text-neutral-300 dark:hover:bg-neutral-800/70"
                   }`}
                 >
                   <Pin size={14} className="shrink-0 text-amber-500" />
@@ -146,6 +185,7 @@ export function Sidebar({
         <div className="flex flex-col gap-1.5">
           {drives.map((drive) => {
             const active = isSelected(drive.path);
+            const isDrop = dragOverPath === drive.path;
             const ratio =
               drive.totalBytes > 0 ? drive.usedBytes / drive.totalBytes : 0;
             const pct = Math.min(100, Math.round(ratio * 100));
@@ -160,6 +200,7 @@ export function Sidebar({
               <button
                 key={drive.path}
                 type="button"
+                {...makeDropHandlers(drive.path)}
                 onClick={() => onNavigate(drive.path)}
                 onMouseDown={(e) => {
                   if (e.button === 1) {
@@ -169,9 +210,11 @@ export function Sidebar({
                 }}
                 title={`${drive.label} (${drive.letter}:) — ${formatBytes(drive.freeBytes)} free of ${formatBytes(drive.totalBytes)}`}
                 className={`flex flex-col gap-1.5 rounded-lg px-2.5 py-2 text-left transition-colors ${
-                  active
-                    ? "bg-blue-500/12 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300"
-                    : "text-neutral-700 hover:bg-neutral-200/60 dark:text-neutral-300 dark:hover:bg-neutral-800/70"
+                  isDrop
+                    ? "bg-blue-500/20 ring-1 ring-blue-500"
+                    : active
+                      ? "bg-blue-500/12 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300"
+                      : "text-neutral-700 hover:bg-neutral-200/60 dark:text-neutral-300 dark:hover:bg-neutral-800/70"
                 }`}
               >
                 <div className="flex items-center gap-2">

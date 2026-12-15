@@ -221,6 +221,23 @@ mod win {
 
         Ok(())
     }
+
+    pub fn open_in_windows_explorer(path: &str) -> Result<(), String> {
+        use std::os::windows::process::CommandExt;
+        use std::process::Command;
+
+        if !Path::new(path).exists() {
+            return Err(format!("Path does not exist: {path}"));
+        }
+
+        let arg = format!("/select,\"{path}\"");
+        Command::new("explorer.exe")
+            .raw_arg(arg)
+            .spawn()
+            .map_err(|e| format!("Failed to launch Windows Explorer: {e}"))?;
+
+        Ok(())
+    }
 }
 
 pub fn get_drives() -> Vec<DriveInfo> {
@@ -256,5 +273,17 @@ pub fn open_with_default_app(path: &str) -> Result<(), String> {
             return Err(format!("Path does not exist: {path}"));
         }
         Err("Opening files is only supported on Windows".to_string())
+    }
+}
+
+pub fn open_in_windows_explorer(path: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        win::open_in_windows_explorer(path)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        Err("Opening Windows Explorer is only supported on Windows".to_string())
     }
 }
